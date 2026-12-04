@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api } from '../api'
 import AimPanel from '../components/AimPanel'
+import Place from '../components/Place'
 import Icon from '../components/Icon'
 import MapCanvas from '../components/MapCanvas'
 import SortTable from '../components/SortTable'
@@ -139,7 +140,7 @@ export default function Overview({ state, tick }) {
             <h3><Icon name="dead-head" color="var(--bad)" />{t('Where you die')}</h3>
             <SortTable rows={ov.places} rowKey={(p) => p.map + p.side + p.place} defaultSort="deaths" maxHeight={640}
               columns={[
-                { key: 'place', label: t('Place'), num: false, render: (p) => <>{p.place || '?'} <span className="muted" style={{ fontSize: '.75rem' }}>{mapName(p.map)}</span></> },
+                { key: 'place', label: t('Place'), num: false, render: (p) => <><Place map={p.map} place={p.place} /> <span className="muted" style={{ fontSize: '.75rem' }}>{mapName(p.map)}</span></> },
                 { key: 'side', label: t('Side'), num: false, render: (p) => sideChip(p.side) },
                 { key: 'deaths', label: t('Deaths') }, { key: 'kills', label: t('Kills') },
                 { key: 'kd', label: 'K/D', cls: (p) => (p.kd < 1 ? 'bad' : 'good'), render: (p) => fmt(p.kd, 2) },

@@ -11,6 +11,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from .callouts import name as callout
 from .history import DB, player_history
 
 ROLE_LABELS = {
@@ -121,6 +122,7 @@ def map_report(db: DB, sid: str, maps=None, last_n=None) -> dict:
 def _map_verdict(e) -> list[dict]:
     """Short strengths / weaknesses bullets for one map."""
     v = []
+    C = lambda pl, lang: callout(e["map"], pl, lang)  # noqa: E731
     for s in e["sides"]:
         sd = s["side"]
         if s["rounds"] < 8:
@@ -142,9 +144,9 @@ def _map_verdict(e) -> list[dict]:
                 elif r["win_pct"] <= 30:
                     v.append({"good": False, "en": f"{sd} as {r['role']}: only {r['win_pct']:.0f}% rounds won", "zh": f"{sd} 方當{r['label_zh'].split('（')[0]}：回合勝率只有 {r['win_pct']:.0f}%"})
         for p in s.get("strong_places", [])[:2]:
-            v.append({"good": True, "en": f"strong at {p['place']} ({sd}, {int(p['k'])}-{int(p['d'])})", "zh": f"{p['place']} 很強（{sd}，{int(p['k'])}-{int(p['d'])}）"})
+            v.append({"good": True, "en": f"strong at {C(p['place'], 'en')} ({sd}, {int(p['k'])}-{int(p['d'])})", "zh": f"{C(p['place'], 'zh')} 很強（{sd}，{int(p['k'])}-{int(p['d'])}）"})
         for p in s.get("weak_places", [])[:2]:
-            v.append({"good": False, "en": f"weak at {p['place']} ({sd}, {int(p['k'])}-{int(p['d'])})", "zh": f"{p['place']} 很弱（{sd}，{int(p['k'])}-{int(p['d'])}）"})
+            v.append({"good": False, "en": f"weak at {C(p['place'], 'en')} ({sd}, {int(p['k'])}-{int(p['d'])})", "zh": f"{C(p['place'], 'zh')} 很弱（{sd}，{int(p['k'])}-{int(p['d'])}）"})
     return v
 
 
@@ -302,16 +304,17 @@ def playbook(db: DB, sid: str, map_name: str, side: str, last_n=None) -> dict:
 def _tells(pb: dict) -> list[dict]:
     """Readable scouting notes ("anti-strat") from a playbook."""
     t = []
+    C = lambda pl, lang: callout(pb.get("map"), pl, lang) or "?"  # noqa: E731
     for s in pb["slices"]:
         if s["rounds"] >= 4 and s["places"] and s["places"][0]["share"] >= 0.4:
             p = s["places"][0]
-            t.append({"en": f"At {s['slice']} they are at {p['place']} in {p['share']:.0%} of rounds.",
-                      "zh": f"{s['slice']} 有 {p['share']:.0%} 的回合在 {p['place']}。"})
+            t.append({"en": f"At {s['slice']} they are at {C(p['place'], 'en')} in {p['share']:.0%} of rounds.",
+                      "zh": f"{s['slice']} 有 {p['share']:.0%} 的回合在 {C(p['place'], 'zh')}。"})
     for u in pb["utility"][:4]:
         if u["count"] >= 2:
-            t.append({"en": f"{u['type'].capitalize()} to {u['place']} (from {u['throw_place'] or '?'}) at about {u['avg_t']:.0f}s, "
+            t.append({"en": f"{u['type'].capitalize()} to {C(u['place'], 'en')} (from {C(u['throw_place'], 'en')}) at about {u['avg_t']:.0f}s, "
                             f"{u['count']} times" + (" with the same lineup" if u["consistent"] else ""),
-                      "zh": f"約 {u['avg_t']:.0f} 秒從 {u['throw_place'] or '?'} 丟{UT_ZH.get(u['type'], u['type'])}到 {u['place']}，共 {u['count']} 次"
+                      "zh": f"約 {u['avg_t']:.0f} 秒從 {C(u['throw_place'], 'zh')} 丟{UT_ZH.get(u['type'], u['type'])}到 {C(u['place'], 'zh')}，共 {u['count']} 次"
                             + ("（固定道具點）" if u["consistent"] else "")})
     if pb.get("awp_round_pct") and pb["awp_round_pct"] >= 35:
         t.append({"en": f"AWPs in {pb['awp_round_pct']:.0f}% of rounds.", "zh": f"{pb['awp_round_pct']:.0f}% 的回合拿狙。"})

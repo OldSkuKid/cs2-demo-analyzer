@@ -284,6 +284,17 @@ def map_meta(map_name: str):
     return J(maps.meta(map_name))
 
 
+@app.get("/api/maps/{map_name}/places")
+def map_places(map_name: str):
+    """Readable callouts for the map's place names, plus sample positions of each place for a mini-map."""
+    from .callouts import table
+    pts = db.q("""SELECT place, x, y FROM (
+                    SELECT place, CAST(x / 96 AS INT) gx, CAST(y / 96 AS INT) gy, any_value(x) x, any_value(y) y
+                    FROM positions WHERE map = ? AND place IS NOT NULL GROUP BY ALL)""", [map_name])
+    by = {pl: [[float(a), float(b)] for a, b in zip(g["x"], g["y"])] for pl, g in pts.groupby("place")} if len(pts) else {}
+    return J({"map": map_name, "callouts": table(map_name), "points": by})
+
+
 @app.get("/api/maps/{map_name}/radar.png")
 def radar(map_name: str, lower: bool = False):
     f = maps.radar_file(map_name, lower)

@@ -6,6 +6,7 @@ from __future__ import annotations
 import pandas as pd
 
 from .analysis import OTHER, Prepared, utility_on_time
+from .callouts import name as callout
 
 
 def _ins(type_, severity, message, rounds=None, zh=None, **evidence):
@@ -37,7 +38,7 @@ def rule_early_deaths(p: Prepared, sid: str):
         rate = len(early) / len(rounds)
         if len(early) >= cfg["early_death_min_count"] and rate >= cfg["early_death_rate_medium"]:
             place = _top_place(early["user_last_place_name"])
-            where = f" around {place}" if place else ""
+            where = f" around {callout(p.data.map_name, place, 'en')}" if place else ""
             sev = "high" if rate >= cfg["early_death_rate_high"] else "medium"
             out.append(_ins("timing", sev,
                 f"You died within the first {int(cfg['early_death_s'])}s on {side} side in {len(early)} of {len(rounds)} rounds"
@@ -45,7 +46,7 @@ def rule_early_deaths(p: Prepared, sid: str):
                 f"they've used any utility — wait for a flash or a teammate before taking that fight.",
                 early["round"], zh=(
                     f"{'T 方' if side == 'T' else 'CT 方'}有 {len(early)}/{len(rounds)} 回合（{rate:.0%}）你在開局 {int(cfg['early_death_s'])} 秒內陣亡"
-                    f"{f'，多半在 {place}' if place else ''}，平均 {early['t'].mean():.1f} 秒。過早陣亡讓隊伍在還沒用道具前就 4 打 5——"
+                    f"{f'，多半在 {callout(p.data.map_name, place)}' if place else ''}，平均 {early['t'].mean():.1f} 秒。過早陣亡讓隊伍在還沒用道具前就 4 打 5——"
                     f"先等閃光或隊友再接這場對槍。"), side=side, avg_time=round(early["t"].mean(), 1), place=place, rate=round(rate, 2)))
     return out
 
@@ -85,12 +86,12 @@ def rule_opening_duels(p: Prepared, sid: str):
     if wr <= cfg["opening_winrate_medium"]:
         sev = "high" if wr <= cfg["opening_winrate_high"] else "medium"
         place = _top_place(lost["user_last_place_name"])
-        where = f" Most lost duels were around {place}." if place else ""
+        where = f" Most lost duels were around {callout(p.data.map_name, place, 'en')}." if place else ""
         return [_ins("timing", sev,
             f"You lost {len(lost)} of {att} opening duels ({wr:.0%} won), average {avg_t:.1f}s into the round.{where} "
             f"Consider letting a teammate take first contact or using utility to isolate the duel.",
             lost["round"], zh=(f"首殺對決輸了 {len(lost)}/{att} 次（勝率 {wr:.0%}），平均在回合 {avg_t:.1f} 秒。"
-                               f"{f'大多輸在 {place}。' if place else ''}可以讓隊友先接觸，或用道具把對槍拆成一對一。"),
+                               f"{f'大多輸在 {callout(p.data.map_name, place)}。' if place else ''}可以讓隊友先接觸，或用道具把對槍拆成一對一。"),
             won=len(won), lost=len(lost), avg_time=round(avg_t, 1), place=place)]
     if wr >= 0.6:
         return [_ins("combat", "positive",

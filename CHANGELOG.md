@@ -4,6 +4,15 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.4.0] - 2026-12-04
+
+### Added
+- Readable callouts: the map's built-in place names (for example `Ruins`, `LongA`, `PalaceInterior`) are shown as
+  common callouts in Chinese or English (T 方廢墟, A 大, 宮殿) for Dust2, Mirage, Nuke and Ancient, with the original
+  name in small text. Unknown places keep their original name.
+- Hover or tap a place name to see where it is on a mini-map, with a one-line description.
+- Insights, map verdicts, takeaways and playbook notes use the callouts too.
+
 ## [1.3.0] - 2026-12-04
 
 ### Changed
