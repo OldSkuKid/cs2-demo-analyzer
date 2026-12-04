@@ -101,12 +101,14 @@ Object.assign(ZH, {
   Times: '次數', Lineup: '道具點', 'Same spot': '固定點', 'Average distance from the usual landing spot': '與平常落點的平均距離',
   Smoke: '煙霧', Flash: '閃光', HE: '手雷', Molotov: '燃燒彈', 'No rounds on this side yet': '這個陣營還沒有回合資料',
   Maps: '地圖優缺點', Habits: '交戰習慣', Playbook: '戰術習慣', Progress: '進步追蹤', 'Things to work on': '要改進的 3 件事', 'Went well': '做得好',
-  rotation_line: '回防 {n} 回合（{p}%），平均 {s} 秒開始轉，{d} 秒到位，回合勝率 {w}%',
+  rotation_line: '下包前轉點 {n} 回合（{p}%），通常 {s} 秒離開原位，{d} 秒到位，回合勝率 {w}%',
+  retake_line: '下包後回防 {n} 回合（{p}%），通常 {s} 秒開始回，{d} 秒到位，回合勝率 {w}%',
   progress_hint: '前 {a} 場 vs 最近 {b} 場', predict_hint: '前 30 秒在同一位置的機率，越高越容易被預判',
   'Date': '日期', Result: '結果', 'All maps': '全部地圖', 'All results': '全部結果', 'Cards': '卡片', 'Table': '表格',
 })
 Object.assign(EN, {
-  rotation_line: 'Rotated in {n} rounds ({p}%), starting at {s}s on average and arriving after {d}s; {w}% of those rounds won',
+  rotation_line: 'Rotated before the plant in {n} rounds ({p}%), usually leaving at {s}s and arriving after {d}s; {w}% of those rounds won',
+  retake_line: 'Retook after the plant in {n} rounds ({p}%), usually leaving at {s}s and arriving after {d}s; {w}% of those rounds won',
   progress_hint: 'first {a} vs latest {b} matches', predict_hint: 'how often they are in the same spot in the first 30 s; higher = easier to read',
 })
 Object.assign(ZH, { Source: '平台', Score: '比分' })
