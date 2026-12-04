@@ -159,8 +159,8 @@ Making a release:
 python scripts/bump_version.py 1.4.0        # updates cs2analyzer/__init__.py, frontend/package.json, CHANGELOG.md
 # fill in CHANGELOG.md, then rebuild the UI:
 cd frontend && npx vite build && cd ..
-git commit -am "Release v1.4.0" && git push
-git tag v1.4.0 && git push origin v1.4.0   # the Release workflow builds cs2-demo-analyzer-v1.4.0.zip and publishes the release
+# commit, open a PR and merge it to main: the Release workflow tags v1.4.0 and publishes
+# cs2-demo-analyzer-v1.4.0.zip with the notes from CHANGELOG.md
 ```
 
 ## Tests
