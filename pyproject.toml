@@ -5,6 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cs2-demo-analyzer"
 version = "1.2.0"
+license = { text = "GPL-3.0-or-later" }
 description = "Local, offline CS2 demo analyzer with timing, aim and movement insights (Perfect World / 5E / Valve / FACEIT)"
 requires-python = ">=3.11"
 dependencies = [

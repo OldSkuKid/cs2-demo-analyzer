@@ -162,3 +162,9 @@ Ideas for later: reaction time (enemy visible → first shot, which needs map vi
 ## Credits
 
 Event icons from [game-icons.net](https://game-icons.net) by Lorc, Delapouite and contributors, licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) (recolored). Map data and radar images via [awpy](https://github.com/pnxenopoulos/awpy). Built with demoparser2, DuckDB, FastAPI, React and Recharts.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).
+
+No demos, parsed data or match history are stored in this repository. Your history lives in `~/.cs2analyzer` on your own PC.
