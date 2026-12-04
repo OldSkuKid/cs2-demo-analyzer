@@ -182,14 +182,22 @@ export default function Overview({ state, tick }) {
         </div>
         <div className="card">
           <h3><Icon name="sands-of-time" color="var(--accent)" />{t('Recurring problems')}</h3>
-          {ov.recurring.map((r) => (
-            <div key={r.key} className="ins" style={{ borderLeft: `3px solid ${r.positive ? '#51cf66' : '#ffd43b'}` }}>
-              <div style={{ flex: 1 }}>
-                <div className="t"><span className="sev" style={{ background: r.positive ? '#51cf66' : '#ffd43b' }}>{t('flagged in {k} of {n} matches', { k: r.matches, n: r.total_matches })}</span></div>
-                <div style={{ fontSize: '.9rem' }}>{lang === 'zh' ? r.latest_message_zh : r.latest_message}</div>
-                <div className="x">{t('Latest')}: {mapName(r.latest_map)} · {String(r.last_seen).slice(0, 10)}</div>
-              </div>
-            </div>))}
+          <div className="muted" style={{ fontSize: '.8rem', marginBottom: 8 }}>{t('recurring_rule', { r: ov.recurring.criteria.min_rounds, k: ov.recurring.criteria.min_hits, g: ov.recurring.criteria.min_gap_pct })}</div>
+          {!ov.recurring.items.length && <div className="muted" style={{ padding: '8px 0' }}>{t('No recurring problem clearly above the lobby.')}</div>}
+          {[...ov.recurring.items, ...(ov.recurring.watch || [])].map((r) => {
+            const col = r.severity === 'high' ? '#ff6b6b' : r.severity === 'medium' ? '#ffd43b' : '#6c7a96'
+            return (
+              <div key={r.key} className="ins" style={{ borderLeft: `3px solid ${col}` }}>
+                <div style={{ flex: 1 }}>
+                  <div className="t">
+                    <span className="sev" style={{ background: col }}>{t(r.severity === 'high' ? 'High' : r.severity === 'medium' ? 'Medium' : 'Watch')}</span>
+                    <b style={{ marginLeft: 6 }}>{lang === 'zh' ? r.label_zh : r.label}</b>
+                  </div>
+                  <div style={{ fontSize: '.9rem' }}>{t('recurring_line', { k: r.rounds, n: r.rounds_total, p: Math.round(r.rate * 100), l: Math.round(r.lobby_rate * 100), w: fmt(r.loss_pct), m: r.matches_with, mt: r.matches_total })}</div>
+                  <div className="ex" style={{ marginTop: 3 }}>{t('Mistake examples')}: {r.examples.map((e, i) => <span key={i}>{i ? ', ' : ''}<Link to={`/match/${e.match_id}?round=${e.round}`}>{mapName(e.map)} R{e.round}{e.t != null ? ` ${fmt(e.t)}s` : ''}</Link></span>)}</div>
+                </div>
+              </div>)
+          })}
         </div>
       </div>}
 

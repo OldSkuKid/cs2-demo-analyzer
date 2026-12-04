@@ -31,7 +31,9 @@ const ZH = {
   High: '高', Medium: '中', Low: '低', Strength: '優點', timing: '時機', combat: '對槍', teamplay: '團隊配合', utility: '道具',
   aim: '瞄準', position: '站位', mistake: '失誤', decision: '決策', 'Nothing flagged': '沒有發現明顯問題',
   'Data notes': '資料說明', 'Search players': '搜尋玩家', matches: '場', 'Match': '比賽', Date: '日期', Score: '比分',
-  'Estimated': '推算', 'flagged in {k} of {n} matches': '{n} 場中出現 {k} 場', Latest: '最近一次', 'Back': '返回',
+  'Estimated': '推算', 'flagged in {k} of {n} matches': '{n} 場中出現 {k} 場', 'Watch': '留意', 'No recurring problem clearly above the lobby.': '沒有明顯高於同場玩家的反覆問題。',
+  recurring_rule: '按回合計算，並和同場其他玩家比較。只列出：至少 {r} 個相關回合、發生 {k} 回合以上、比同場高 {g} 個百分點以上且高 30%、並在一半以上的場次出現。「留意」是略高於同場但還不明顯的項目。',
+  recurring_line: '{n} 回合中有 {k} 回合（{p}%），同場玩家 {l}%；這些回合輸了 {w}%；{mt} 場中出現 {m} 場', Latest: '最近一次', 'Back': '返回',
   'Deaths by round time': '依回合時間的陣亡分布', 'Your kills': '你的擊殺', 'Your deaths': '你的陣亡',
   'Where do you die on': '你在這張地圖哪裡死', 'Killer position': '擊殺者位置', 'Show killers': '顯示擊殺者',
   'Mistake examples': '失誤範例', 'Last {n} matches': '最近 {n} 場', 'K / D / A': 'K / D / A', 'HS %': '爆頭 %',
@@ -40,6 +42,8 @@ const ZH = {
 }
 
 const EN = {
+  recurring_rule: 'Counted per round and compared with the other players in the same matches. Listed only with at least {r} relevant rounds, {k}+ rounds where it happened, a rate {g}+ points and 30% above the lobby, and in at least half of the matches. "Watch" items are slightly above the lobby but not clearly.',
+  recurring_line: '{k} of {n} rounds ({p}%), lobby {l}%; {w}% of those rounds lost; in {m} of {mt} matches',
   placement_note: 'Each dot is where your crosshair was relative to the enemy body when you fired (game units; crouching enemies are scaled to standing). The first bullet has no recoil, so it shows your crosshair placement.',
   fights_note: 'A fight is a string of shots at the same enemy (gaps under 0.5s). In {n} fights you did not land a single hit.',
 }
