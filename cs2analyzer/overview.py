@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from .callouts import name as callout
 from .history import DB, player_history
 from .recurring import recurring_problems
 
@@ -204,9 +205,9 @@ def takeaways(ov: dict, rounds_side: dict, n_deaths: int) -> list[dict]:
     if bad:
         p = bad[0]
         out.append({"severity": "high" if p["kd"] < 0.5 else "medium", "type": "position",
-                    "message": f"{p['map']} {p['side']} side, {p['place']}: you died there {p['deaths']} times and got "
+                    "message": f"{p['map']} {p['side']} side, {callout(p['map'], p['place'], 'en')}: you died there {p['deaths']} times and got "
                                f"{int(p['kills'])} kills (K/D {p['kd']}), usually around {p['top_phase']}. Change how you play that spot.",
-                    "message_zh": f"{p['map']} {p['side']} 方 {p['place']}：在這裡陣亡 {p['deaths']} 次、擊殺 {int(p['kills'])} 次"
+                    "message_zh": f"{p['map']} {p['side']} 方 {callout(p['map'], p['place'], 'zh')}：在這裡陣亡 {p['deaths']} 次、擊殺 {int(p['kills'])} 次"
                                   f"（K/D {p['kd']}），多在 {p['top_phase']}。這個位置要換打法。"})
     # mistakes
     for m in ov["mistakes"]:

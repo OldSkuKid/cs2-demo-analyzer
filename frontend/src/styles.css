@@ -137,3 +137,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; }
 .coach .c { background: var(--panel2); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; font-size: .88rem; }
 .coach .c .n { font-weight: 850; color: var(--accent); font-size: 1.3rem; }
 @media (max-width: 1100px) { .slices { grid-template-columns: repeat(3, 1fr); } .coach { grid-template-columns: 1fr; } }
+.place { position: relative; cursor: help; border-bottom: 1px dotted rgba(255,255,255,.25); }
+.place-raw { margin-left: 5px; font-size: .7rem; color: var(--muted); font-weight: 500; }
+.place-pop { position: fixed; z-index: 1000; pointer-events: none; width: 236px; padding: 8px; background: #111827; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 30px rgba(0,0,0,.55); display: block; font-weight: 500; }
+.place-hint { display: block; margin-top: 6px; font-size: .78rem; line-height: 1.35; white-space: normal; }

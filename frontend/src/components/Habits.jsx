@@ -3,6 +3,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
+import Place from './Place'
 import MapCanvas from './MapCanvas'
 import SortTable from './SortTable'
 import { Badge, Bar, fmt, mapName, sideChip, Spinner } from './ui'
@@ -61,7 +62,7 @@ export function MapsPanel({ h }) {
                     { key: 'win_pct', label: t('Round win %'), render: (r) => pctf(r.win_pct) }, { key: 'kpr', label: 'KPR' },
                     { key: 'survival_pct', label: t('Survival %'), render: (r) => pctf(r.survival_pct) }]} />
                 {s.post_plant?.length > 0 && <SortTable rows={s.post_plant} rowKey={(r) => r.place} defaultSort="rounds"
-                  columns={[{ key: 'place', label: t('Post-plant spot'), num: false }, { key: 'rounds', label: t('Rounds') },
+                  columns={[{ key: 'place', label: t('Post-plant spot'), num: false, render: (r) => <Place map={m.map} place={r.place} /> }, { key: 'rounds', label: t('Rounds') },
                     { key: 'win_pct', label: t('Round win %'), render: (r) => pctf(r.win_pct) }, { key: 'avg_dist', label: t('Distance to bomb') }]} />}
                 {['rotation', 'retake'].filter((k) => s[k]?.rounds).map((k) => <div key={k} className="muted" style={{ fontSize: '.82rem', marginTop: 6 }}>
                   {t(k + '_line', { n: s[k].rounds, p: Math.round(s[k].share * 100), s: fmt(s[k].start_t), d: fmt(s[k].duration), w: fmt(s[k].win_pct) })}</div>)}
@@ -183,7 +184,7 @@ export function PlaybookPanel({ sid, maps, last, tick }) {
         <div className="card" style={{ marginBottom: 14 }}>
           <h3><Icon name="sands-of-time" color="var(--accent)" />{t('Typical round')}<span className="hint">{t('most common place at each moment')}</span></h3>
           <div className="typ">{pb.typical.map((x) => (
-            <div key={x.t} className="st"><div style={{ fontWeight: 850 }}>{x.t}s</div><div style={{ fontWeight: 700, marginTop: 4 }}>{x.place}</div>
+            <div key={x.t} className="st"><div style={{ fontWeight: 850 }}>{x.t}s</div><div style={{ fontWeight: 700, marginTop: 4 }}><Place map={map} place={x.place} raw={false} /></div>
               <div className="muted" style={{ fontSize: '.75rem' }}>{Math.round(x.share * 100)}%{x.second ? ` · ${t('or')} ${x.second}` : ''}</div>
               <div className="muted" style={{ fontSize: '.7rem' }}>{t('alive')} {Math.round(x.alive_pct * 100)}%</div></div>))}</div>
         </div>
@@ -196,7 +197,7 @@ export function PlaybookPanel({ sid, maps, last, tick }) {
             {layer === 'pos' && <div className="slices" style={{ marginBottom: 10 }}>
               {pb.slices.map((s, i) => <button key={s.slice} className={slice === i ? 'on' : ''} onClick={() => setSlice(i)}>
                 <div style={{ fontWeight: 800, fontSize: '.85rem' }}>{s.slice}</div>
-                <div className="muted" style={{ fontSize: '.72rem' }}>{s.places[0] ? `${s.places[0].place} ${Math.round(s.places[0].share * 100)}%` : '–'}</div></button>)}
+                <div className="muted" style={{ fontSize: '.72rem' }}>{s.places[0] ? <><Place map={map} place={s.places[0].place} raw={false} /> {Math.round(s.places[0].share * 100)}%</> : '–'}</div></button>)}
             </div>}
             <MapCanvas map={map} points={pts} heat={layer === 'pos'} size={620} />
             {layer === 'util' && <div className="legend" style={{ marginTop: 8 }}>{Object.entries(UT).map(([k, [ic, c]]) => <span key={k}><Icon name={ic} size={14} color={c} />{t(k === 'he' ? 'HE' : k[0].toUpperCase() + k.slice(1))}</span>)}</div>}
@@ -205,7 +206,7 @@ export function PlaybookPanel({ sid, maps, last, tick }) {
           <div>
             {layer === 'pos' && <div className="card" style={{ marginBottom: 14 }}>
               <h3>{pb.slices[slice]?.slice} · {t('where they are')}</h3>
-              {(pb.slices[slice]?.places || []).map((p) => <div key={p.place} style={{ marginBottom: 8 }}><div className="row between" style={{ fontSize: '.86rem', marginBottom: 3 }}><span>{p.place}</span><span className="muted">{p.rounds} · {Math.round(p.share * 100)}%</span></div><Bar value={p.share} /></div>)}
+              {(pb.slices[slice]?.places || []).map((p) => <div key={p.place} style={{ marginBottom: 8 }}><div className="row between" style={{ fontSize: '.86rem', marginBottom: 3 }}><span><Place map={map} place={p.place} /></span><span className="muted">{p.rounds} · {Math.round(p.share * 100)}%</span></div><Bar value={p.share} /></div>)}
             </div>}
             <div className="card" style={{ marginBottom: 14 }}>
               <h3><Icon name="backup" color="var(--blue)" />{t('Role')}</h3>
@@ -218,7 +219,7 @@ export function PlaybookPanel({ sid, maps, last, tick }) {
               <h3><Icon name="smoke-bomb" color="#ced4da" />{t('Utility habits')}</h3>
               <SortTable rows={pb.utility} rowKey={(r) => `${r.type}${r.x}${r.y}`} defaultSort="count" maxHeight={420}
                 columns={[{ key: 'type', label: t('Type'), num: false, render: (r) => <Icon name={UT[r.type]?.[0]} size={18} color={UT[r.type]?.[1]} title={r.type} /> },
-                  { key: 'place', label: t('Lands at'), num: false }, { key: 'throw_place', label: t('Thrown from'), num: false },
+                  { key: 'place', label: t('Lands at'), num: false, render: (u) => <Place map={map} place={u.place} /> }, { key: 'throw_place', label: t('Thrown from'), num: false, render: (u) => <Place map={map} place={u.throw_place} /> },
                   { key: 'avg_t', label: t('Time'), render: (r) => `${fmt(r.avg_t)}s` }, { key: 'count', label: t('Times') },
                   { key: 'spread', label: t('Lineup'), title: t('Average distance from the usual landing spot'), render: (r) => (r.count < 2 ? '–' : r.consistent ? <span className="good">{t('Same spot')}</span> : `±${r.spread}`) }]} />
             </div>
