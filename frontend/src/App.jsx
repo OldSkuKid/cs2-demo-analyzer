@@ -11,15 +11,40 @@ import Settings from './pages/Settings'
 
 export const StateCtx = { current: null }
 
-function ImportBar({ imp }) {
+function failReason(t, err) {
+  if (err.startsWith('incomplete:')) return t('fail_incomplete')
+  if (err.startsWith('locked:')) return t('fail_locked')
+  return err
+}
+
+function ImportBar({ imp, onRetry }) {
   const t = useT()
-  if (!imp || !imp.total) return null
-  const pctv = Math.round((100 * (imp.done + (imp.failed?.length || 0))) / imp.total)
+  const failed = imp?.failed || []
+  const waiting = imp?.waiting || []
+  if (!imp || (!imp.total && !waiting.length && !failed.length)) return null
+  const pctv = imp.total ? Math.round((100 * imp.done) / imp.total) : 0
+  const ok = imp.done - failed.length
+  const head = imp.running ? t('Importing demos')
+    : failed.length ? t('import_done_failed', { n: failed.length })
+    : imp.total ? t('All demos imported') : t('Waiting for downloads')
   return (
     <div className="importbar">
-      <div className="row between"><span>{imp.running ? t('Importing demos') : t('All demos imported')}</span><span>{imp.done}/{imp.total}</span></div>
+      <div className="row between"><span>{head}</span>{imp.total > 0 && <span>{imp.running ? imp.done : ok}/{imp.total}</span>}</div>
       {imp.running && <div className="progress"><div style={{ width: `${pctv}%` }} /></div>}
-      {imp.failed?.length > 0 && <div className="bad" style={{ marginTop: 6 }}>{imp.failed.length} failed</div>}
+      {waiting.length > 0 && (
+        <div className="impnote">
+          <div>{t('waiting_retry', { n: waiting.length })}</div>
+          {waiting.map((f) => <div key={f} className="impfile">{f}</div>)}
+        </div>
+      )}
+      {failed.length > 0 && (
+        <div className="impnote bad">
+          {failed.map((f) => (
+            <div key={f.file} title={f.error}><div className="impfile">{f.file}</div><div>{failReason(t, f.error)}</div></div>
+          ))}
+          {!imp.running && <button className="btn small" onClick={onRetry}>{t('Retry')}</button>}
+        </div>
+      )}
     </div>
   )
 }
@@ -36,7 +61,7 @@ function Nav({ state, lang, setLang, onImport }) {
         </NavLink>
       ))}
       <div className="navfoot">
-        <ImportBar imp={state?.import} />
+        <ImportBar imp={state?.import} onRetry={onImport} />
         <button className="btn" onClick={onImport}><Icon name="bolt-cutter" size={16} />{t('Import new demos')}</button>
         <div className="seg">
           <button className={lang === 'zh' ? 'on' : ''} onClick={() => setLang('zh')}>中文</button>

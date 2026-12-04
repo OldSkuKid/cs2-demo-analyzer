@@ -16,23 +16,66 @@ from .normalize import clean_name, detect_source, norm_steamid, norm_team, norma
 from .rounds import build_rounds, infer_round_teams
 
 
+INCOMPLETE_NOTE = "Demo file was incomplete (the download was cut off); only the part that downloaded was analysed."
+
+
+class IncompleteDemo(ValueError):
+    """The zip is cut off and too little of the demo could be recovered."""
+
+
+def _salvage_zip(path: Path, target_dir: str) -> Path:
+    """Recover the .dem from a zip whose download was cut off (no central directory at the end).
+
+    Perfect World sometimes leaves such files behind. The first local file entry is decompressed as far as the data
+    goes; demoparser2 can read a demo that simply stops early."""
+    import struct
+    import zlib
+    with open(path, "rb") as fh:
+        head = fh.read(30)
+        if len(head) < 30 or head[:4] != b"PK\x03\x04":
+            raise IncompleteDemo(f"{path.name} is not a zip file or demo")
+        _, _, flag, method, _, _, _, _, _, nlen, elen = struct.unpack("<IHHHHHIIIHH", head)
+        name = fh.read(nlen).decode("utf-8", "replace")
+        fh.read(elen)
+        if not name.lower().endswith(".dem") or method not in (0, 8):
+            raise IncompleteDemo(f"{path.name} is incomplete and can't be recovered")
+        target = Path(target_dir) / Path(name).name
+        dz = zlib.decompressobj(-15) if method == 8 else None
+        with open(target, "wb") as out:
+            while chunk := fh.read(1 << 20):
+                try:
+                    out.write(dz.decompress(chunk) if dz else chunk)
+                except zlib.error:
+                    break
+    if target.stat().st_size < 1 << 20:
+        raise IncompleteDemo(f"{path.name} is incomplete (download cut off too early)")
+    return target
+
+
 @contextmanager
-def demo_file(path: str | os.PathLike):
-    """Yield a path to a real .dem file. Extracts .zip archives to a temp dir."""
+def demo_file(path: str | os.PathLike, info: dict | None = None):
+    """Yield a path to a real .dem file. Extracts .zip archives to a temp dir.
+
+    A zip whose download was cut off is recovered as far as possible; info["incomplete"] is then set."""
     path = Path(path)
     if path.suffix.lower() != ".zip":
         yield path
         return
     tmp = tempfile.mkdtemp(prefix="cs2a_")
     try:
-        with zipfile.ZipFile(path) as zf:
-            dems = [n for n in zf.namelist() if n.lower().endswith(".dem")]
-            if not dems:
-                raise ValueError(f"{path.name} does not contain a .dem file")
-            name = max(dems, key=lambda n: zf.getinfo(n).file_size)
-            target = Path(tmp) / Path(name).name
-            with zf.open(name) as src, open(target, "wb") as dst:
-                shutil.copyfileobj(src, dst, 1 << 20)
+        try:
+            with zipfile.ZipFile(path) as zf:
+                dems = [n for n in zf.namelist() if n.lower().endswith(".dem")]
+                if not dems:
+                    raise ValueError(f"{path.name} does not contain a .dem file")
+                name = max(dems, key=lambda n: zf.getinfo(n).file_size)
+                target = Path(tmp) / Path(name).name
+                with zf.open(name) as src, open(target, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1 << 20)
+        except zipfile.BadZipFile:
+            target = _salvage_zip(path, tmp)
+            if info is not None:
+                info["incomplete"] = True
         yield target
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -76,10 +119,13 @@ def _ticks_at(parser, props, ticks):
 def load_demo(path, source: str | None = None, tickrate: float | None = None) -> DemoData:
     from demoparser2 import DemoParser  # imported lazily so tests run without it
 
-    with demo_file(path) as dem:
+    info: dict = {}
+    with demo_file(path, info) as dem:
         parser = DemoParser(str(dem))
         header = dict(parser.parse_header())
         data = DemoData(header=header, tickrate=float(tickrate or DEFAULT_TICKRATE), demo_path=str(path))
+        if info.get("incomplete"):
+            data.notes.append(INCOMPLETE_NOTE)
         data.source = source or detect_source(header, str(path))
         data.events = _parse_events(parser, EVENTS, data.warnings)
         try:

@@ -3,6 +3,9 @@ import { createContext, useContext } from 'react'
 const ZH = {
   'My overview': '我的總覽', Matches: '比賽', Players: '玩家', Settings: '設定',
   'Importing demos': '匯入 demo 中', 'All demos imported': '所有 demo 已匯入', 'Import new demos': '匯入新 demo',
+  import_done_failed: '匯入完成，{n} 個失敗', 'Waiting for downloads': '等待下載完成',
+  waiting_retry: '{n} 個檔案下載中，稍後自動重試', Retry: '重試',
+  fail_incomplete: '檔案不完整（下載中斷），讀不到內容。請在完美平台重新下載。', fail_locked: '檔案被其他程式佔用，稍後再試。',
   Rating: 'Rating', 'W-L': '勝-負', Rounds: '回合', Kills: '擊殺', Deaths: '死亡', Clutches: '殘局', 'Opening duels': '首殺對決',
   'Key takeaways': '最重要的改進點', 'When you die': '你什麼時候死', 'Where you die': '你在哪裡死',
   'In what situation': '在什麼情況下死', Mistakes: '失誤類型', Shooting: '開槍習慣', Trend: '趨勢',
@@ -42,6 +45,9 @@ const ZH = {
 }
 
 const EN = {
+  import_done_failed: 'Import finished, {n} failed', waiting_retry: '{n} file(s) still downloading, will retry automatically',
+  fail_incomplete: 'File is incomplete (download was cut off) and has nothing readable. Download it again in Perfect World.',
+  fail_locked: 'File is in use by another program, try again later.',
   recurring_rule: 'Counted per round and compared with the other players in the same matches. Listed only with at least {r} relevant rounds, {k}+ rounds where it happened, a rate {g}+ points and 30% above the lobby, and in at least half of the matches. "Watch" items are slightly above the lobby but not clearly.',
   recurring_line: '{k} of {n} rounds ({p}%), lobby {l}%; {w}% of those rounds lost; in {m} of {mt} matches',
   placement_note: 'Each dot is where your crosshair was relative to the enemy body when you fired (game units; crouching enemies are scaled to standing). The first bullet has no recoil, so it shows your crosshair placement.',
@@ -61,6 +67,7 @@ export function useLang() { return useContext(LangCtx) }
 export const pick = (lang, obj, en = 'message', zh = 'message_zh') => (lang === 'zh' ? obj[zh] || obj[en] : obj[en])
 
 const NOTE_ZH = [
+  [/^Demo file was incomplete.*/, () => 'demo 檔案不完整（下載中斷），只分析了已下載的部分。'],
   [/^Rounds rebuilt from .*/, () => '回合是用凍結時間結束與官方回合結束事件重建的，勝方由比分推算（此平台不記錄 round_start/round_end）。'],
   [/^(\d+) defuse\(s\) recovered.*/, (m) => `${m[1]} 次拆包是用拆包動作與回合結果推算的。`],
   [/^(\d+) bomb explosion\(s\) recovered.*/, (m) => `${m[1]} 次 C4 爆炸是用下包時間 + 40 秒推算的。`],
