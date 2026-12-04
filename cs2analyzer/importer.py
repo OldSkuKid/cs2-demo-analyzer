@@ -17,10 +17,26 @@ def _parse_worker(path: str) -> str:
     return path
 
 
+SETTLE_S = 90          # a file changed this recently may still be downloading: wait, then retry
+RETRY_S = 60
+
+
+def friendly_error(e: Exception) -> str:
+    """Short reason shown in the app (translated in the UI)."""
+    msg = str(e)
+    if "incomplete" in msg or "not a zip" in msg.lower():
+        return f"incomplete: {msg}"
+    if isinstance(e, PermissionError) or "being used by another process" in msg:
+        return f"locked: {msg}"
+    return msg
+
+
 class Importer:
     def __init__(self, db: history.DB):
         self.db = db
-        self.state = {"running": False, "total": 0, "done": 0, "failed": [], "current": None, "started": None, "finished": None}
+        self.state = {"running": False, "total": 0, "done": 0, "failed": [], "waiting": [], "current": None,
+                      "started": None, "finished": None}
+        self._timer = None
         self._lock = threading.Lock()
 
     def status(self) -> dict:
@@ -31,13 +47,32 @@ class Importer:
             if self.state["running"]:
                 return False
             known = history.known_match_ids(self.db)
-            todo = [d["path"] for d in list_demos(folder) if history.match_id_for(d["path"]) not in known]
+            new = [d["path"] for d in list_demos(folder) if history.match_id_for(d["path"]) not in known]
+            now = time.time()
+            # files Perfect World is still downloading: leave them for a later scan
+            waiting = [p for p in new if now - os.path.getmtime(p) < SETTLE_S]
+            todo = [p for p in new if p not in waiting]
             self.state.update(running=bool(todo), total=len(todo), done=0, failed=[], current=None,
-                              started=time.time(), finished=None if todo else time.time())
+                              waiting=[os.path.basename(p) for p in waiting],
+                              started=now, finished=None if todo else now)
+            if waiting:
+                self._retry_later(folder)
             if not todo:
                 return False
         threading.Thread(target=self._run, args=(todo, workers), daemon=True).start()
         return True
+
+    def _retry_later(self, folder):
+        if self._timer and self._timer.is_alive():
+            return
+        def again():
+            # wait while an import is running, then scan again
+            while self.state["running"]:
+                time.sleep(5)
+            self.start(folder)
+        self._timer = threading.Timer(RETRY_S, again)
+        self._timer.daemon = True
+        self._timer.start()
 
     def _store(self, path):
         from .loader import load_demo
@@ -53,7 +88,7 @@ class Importer:
                     try:
                         self._store(p)
                     except Exception as e:
-                        self.state["failed"].append({"file": os.path.basename(p), "error": str(e)})
+                        self.state["failed"].append({"file": os.path.basename(p), "error": friendly_error(e)})
                     self.state["done"] += 1
             else:
                 with ProcessPoolExecutor(max_workers=n) as ex:
@@ -65,7 +100,7 @@ class Importer:
                             f.result()
                             self._store(p)       # cache hit now: fast
                         except Exception as e:
-                            self.state["failed"].append({"file": os.path.basename(p), "error": str(e)})
+                            self.state["failed"].append({"file": os.path.basename(p), "error": friendly_error(e)})
                         self.state["done"] += 1
         finally:
             self.state.update(running=False, current=None, finished=time.time())

@@ -4,6 +4,15 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.4.2] - 2026-12-04
+
+### Fixed
+- A demo whose Perfect World download was cut off ("File is not a zip file") is no longer skipped: the part that
+  downloaded is recovered and analysed, and the match page says the demo was incomplete.
+- Demos that are still downloading are left alone and imported automatically a minute later, instead of failing.
+- The import box no longer says "all demos imported" when some failed. It now shows each failed file with the
+  reason, files still downloading, and a retry button.
+
 ## [1.4.1] - 2026-12-04
 
 ### Changed

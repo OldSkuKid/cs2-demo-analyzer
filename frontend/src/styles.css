@@ -28,6 +28,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .main { padding: 26px 34px 60px; max-width: 1480px; width: 100%; }
 
 .importbar { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: .8rem; color: var(--muted); }
+.impnote { margin-top: 8px; display: grid; gap: 6px; line-height: 1.35; }
+.impfile { font-family: ui-monospace, monospace; font-size: .72rem; opacity: .8; word-break: break-all; }
+.btn.small { padding: 4px 10px; font-size: .75rem; justify-self: start; }
 .progress { height: 6px; background: #1d2534; border-radius: 6px; overflow: hidden; margin-top: 7px; }
 .progress > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .4s; }
 
