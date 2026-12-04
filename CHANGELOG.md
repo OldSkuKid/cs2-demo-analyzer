@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes, newest first. Versions follow [semantic versioning](https://semver.org): MAJOR.MINOR.PATCH.
+Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
+Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
+
+## [1.3.0] - 2026-12-04
+
+### Changed
+- 反覆出現的問題 (recurring problems) are counted per round and compared with the other players in the same matches.
+  A problem is listed only with 20+ relevant rounds, 5+ rounds where it happened, a rate 3+ points and 30% above
+  the lobby, and in at least half of the matches. Items slightly above the lobby show separately as 「留意」.
+- CT rotation is measured from the spot the player actually settled on, not the 15 s position.
+- AWPer detection uses primary-weapon fights only, so eco pistol fights no longer hide an AWPer.
+- First launch asks for your in-game name or SteamID64 in Settings instead of using a built-in default.
+
+### Added
+- CT "retake" role (回防): left the held spot after the bomb was planted.
+- Version shown in Settings with a link to this changelog; release zips are named by version.
+
+## [1.2.0] - 2026-12-04
+
+### Added
+- Per-map strengths and weaknesses, engagement habits, and a playbook for any player:
+  where they are at each moment, which utility they throw where, roles, and predictable habits.
+- Weapon-aware aim and movement: separate stats for rifles, SMGs, pistols and snipers, AWPer detection.
+- Sortable tables; the death map shows after picking a map.
+- Progress view: first half vs second half of your matches.
+
+## [1.1.0] - 2026-12-04
+
+### Added
+- New app: FastAPI backend and React UI (Chinese / English), DuckDB match history, background auto-import.
+- Aim: bullet placement, shots until the first hit, counter-strafe timing, peek types, crouch spray.
+- Death context: when, where and in which situation you die, with mistake tags.
+
+### Removed
+- The Streamlit UI.
+
+## [1.0.0]
+
+### Added
+- First version: demo parser for Perfect World, 5E, Valve and FACEIT demos, round timelines, insights,
+  match history with recurring problems, dark esports UI.

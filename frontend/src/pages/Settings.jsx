@@ -23,6 +23,15 @@ export default function Settings({ state, reload }) {
         <button className="btn primary" onClick={save}>{t(saved ? 'Saved' : 'Save')}</button>
       </div>
       <div className="card" style={{ marginTop: 14 }}>
+        <h3><Icon name="trophy-cup" color="var(--accent)" />{t('Version')}</h3>
+        <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>v{state.version}</div>
+        <div className="muted" style={{ fontSize: '.85rem', marginTop: 6 }}>
+          <a href="https://github.com/OldSkuKid/cs2-demo-analyzer/releases" target="_blank" rel="noreferrer">{t('All versions and downloads')}</a>
+          {' · '}
+          <a href="https://github.com/OldSkuKid/cs2-demo-analyzer/blob/main/CHANGELOG.md" target="_blank" rel="noreferrer">{t('What changed (changelog)')}</a>
+        </div>
+      </div>
+      <div className="card" style={{ marginTop: 14 }}>
         <h3><Icon name="radar-sweep" color="var(--blue)" />{t('Radar images')}</h3>
         <div>{a.radars ? <span className="good">{t('Downloaded')}</span> : a.status === 'running' ? t('Downloading…') : t('Not available (map outline is drawn from player movement instead)')}</div>
         <div className="muted" style={{ fontSize: '.8rem', marginTop: 6 }}>v{state.version} · {state.matches} {t('matches')}</div>
