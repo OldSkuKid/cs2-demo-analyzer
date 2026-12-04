@@ -1,0 +1,210 @@
+import { useState } from 'react'
+import { Bar as RBar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { useLang, useT } from '../i18n'
+import Icon from './Icon'
+import SortTable from './SortTable'
+import { Bar, fmt } from './ui'
+
+const W = 70, H = 84   // game units shown around the target (x: -70..70, y: 0..84)
+const tip = { contentStyle: { background: '#121925', border: '1px solid #222c3f', borderRadius: 10 }, labelStyle: { color: '#e8ebf2' } }
+
+// Body silhouette in game units (standing player, feet at 0, eyes at 64)
+function Body() {
+  const k = 3
+  return (
+    <g fill="rgba(140,160,200,.16)" stroke="rgba(160,180,220,.45)" strokeWidth="0.5">
+      <circle cx="0" cy={-64} r="5.2" />
+      <rect x="-3" y={-59} width="6" height="4" />
+      <path d={`M-9,-55 L9,-55 L10,-34 L7,-30 L-7,-30 L-10,-34 Z`} />
+      <path d="M-9,-55 L-14,-36 L-12,-34 L-8,-48 Z M9,-55 L14,-36 L12,-34 L8,-48 Z" />
+      <path d="M-7,-30 L-1,-30 L-2,0 L-7,0 Z M1,-30 L7,-30 L7,0 L2,0 Z" />
+      <line x1={-W} x2={W} y1={-64} y2={-64} stroke="rgba(255,212,59,.35)" strokeDasharray="2 2" strokeWidth={0.4 * k / 3} />
+    </g>
+  )
+}
+function Placement({ pts, spray }) {
+  return (
+    <svg viewBox={`${-W} ${-H} ${2 * W} ${H + 4}`} style={{ width: '100%', maxWidth: 420, background: '#0b1019', borderRadius: 14, border: '1px solid var(--line)' }}>
+      <Body />
+      {pts.filter((p) => Math.abs(p.h_off) < W && p.v_off > 0 && p.v_off < H).map((p, i) => {
+        const x = p.h_off, y = -p.v_off
+        const c = p.hit ? (p.hitgroup === 'head' ? '#51cf66' : '#94d82d') : '#ff6b6b'
+        return <circle key={i} cx={x} cy={y} r={spray ? 0.9 : 1.3} fill={c} fillOpacity={spray ? 0.5 : 0.8} />
+      })}
+      <text x={W - 2} y={-64 - 1.5} fontSize="3.4" fill="#ffd43b" textAnchor="end">head</text>
+      <text x={-W + 2} y={-H + 5} fontSize="3.4" fill="#8b95a8">{pts.filter((p) => !(Math.abs(p.h_off) < W && p.v_off > 0 && p.v_off < H)).length} off-frame</text>
+    </svg>
+  )
+}
+
+// Reference levels of a solid player, used on the all-matches page (approximate, from our own lobby data + common coaching targets)
+const REF_ALL = { first_bullet_height: 60, head_level_pct: 45, first_bullet_hit_pct: 30, accuracy: 25, hs_hit_share: 20,
+  first_moving_pct: 20, spray_moving_pct: 15, crouch_spray_pct: 20, first_airborne_pct: 1 }
+// targets differ per weapon: AWP aims at the chest (one shot), SMGs are fine to shoot while moving
+export const REF = {
+  all: REF_ALL, rifle: REF_ALL,
+  sniper: { first_bullet_height: 50, first_bullet_hit_pct: 45, accuracy: 40, first_moving_pct: 10, first_airborne_pct: 0.5 },
+  pistol: { first_bullet_height: 60, head_level_pct: 40, first_bullet_hit_pct: 25, accuracy: 22, hs_hit_share: 25, first_moving_pct: 25, first_airborne_pct: 2 },
+  smg: { first_bullet_height: 55, head_level_pct: 30, first_bullet_hit_pct: 30, accuracy: 28, first_moving_pct: 45, spray_moving_pct: 40, first_airborne_pct: 2 },
+  shotgun: { first_moving_pct: 50 },
+}
+const CLASS_NOTE = { sniper: 'note_sniper', smg: 'note_smg', pistol: 'note_pistol', shotgun: 'note_smg' }
+
+const HG_ZH = { head: '頭', neck: '脖子', chest: '胸', stomach: '腹', left_arm: '左手', right_arm: '右手', left_leg: '左腳', right_leg: '右腳', generic: '其他' }
+const WC_ZH = { rifle: '步槍', pistol: '手槍', smg: '衝鋒槍', sniper: '狙擊槍', shotgun: '霰彈槍', other: '其他' }
+
+function Cmp({ label, me, lobby, recent, better = 'lower', suffix = '%', hint, refMode }) {
+  const t = useT()
+  const good = me == null || lobby == null || !better ? null : better === 'lower' ? me <= lobby : me >= lobby
+  const diff = me != null && lobby != null ? me - lobby : null
+  const tipText = [lobby != null ? t(refMode ? 'ref_tip' : 'lobby_tip') : '', better ? t(better === 'lower' ? 'Lower is better' : 'Higher is better') : ''].filter(Boolean).join(' · ')
+  return (
+    <div className="stat" title={tipText}>
+      <div className="l">{label}{better && <span style={{ marginLeft: 6, opacity: .6 }}>{better === 'lower' ? '↓' : '↑'}</span>}</div>
+      <div className="v" style={{ color: good == null ? undefined : good ? 'var(--good)' : 'var(--bad)' }}>{fmt(me)}{me == null ? '' : suffix}</div>
+      {lobby != null && <div className="d"><span className="muted">{t(refMode ? 'Target' : 'Lobby average')} {fmt(lobby)}{suffix}</span>
+        {diff != null && Math.abs(diff) >= 0.05 && <span style={{ marginLeft: 6, color: good == null ? 'var(--muted)' : good ? 'var(--good)' : 'var(--bad)' }}>{diff > 0 ? '▲' : '▼'}{fmt(Math.abs(diff))}</span>}</div>}
+      {recent != null && <div className="d muted">{t('Last 10')}: {fmt(recent)}{suffix}</div>}
+      {hint && <div className="d muted" style={{ fontWeight: 500 }}>{hint}</div>}
+    </div>
+  )
+}
+
+export default function AimPanel({ aim: full, overall }) {
+  const t = useT(), lang = useLang()
+  const [mode, setMode] = useState('first')
+  const [wc, setWc] = useState(null)
+  if (!full || !full.engagements) return <div className="empty">{t('Not enough shooting data yet')}</div>
+  const classes = full.classes || {}
+  const main = (full.weapon_mix || []).filter((w) => classes[w.wclass]).sort((a, b) => b.fights - a.fights)
+  const sel = wc && classes[wc] ? wc : wc === 'all' ? 'all' : (main.find((w) => w.wclass !== 'sniper' || full.weapon_role === 'awper')?.wclass || 'all')
+  const zh = lang === 'zh'
+  const aim = sel === 'all' ? full : { ...classes[sel], jumps_per_round: full.jumps_per_round }
+  const L = overall ? REF[sel] || {} : aim.lobby || {}
+  const R = overall ? aim.recent || {} : {}
+  const roleLbl = { awper: 'AWPer', hybrid: 'Rifle + some AWP', rifler: 'Rifler' }[full.weapon_role]
+  const hg = aim.hitgroups || []
+  return (
+    <div>
+      <div className="filters">
+        <span className="muted" style={{ fontSize: '.82rem', fontWeight: 700 }}>{t('Weapon')}</span>
+        {main.map((w) => <button key={w.wclass} className={`pill ${sel === w.wclass ? 'on' : ''}`} onClick={() => setWc(w.wclass)}>{zh ? WC_ZH[w.wclass] : w.wclass} <span className="muted">{Math.round(w.share * 100)}%</span></button>)}
+        <button className={`pill ${sel === 'all' ? 'on' : ''}`} onClick={() => setWc('all')}>{t('All weapons')}</button>
+        {roleLbl && <span className="chip" style={{ marginLeft: 'auto' }}>{t(roleLbl)}</span>}
+      </div>
+      {CLASS_NOTE[sel] && <div className="muted" style={{ fontSize: '.8rem', marginBottom: 6 }}>{t(CLASS_NOTE[sel])}</div>}
+      <div className="muted" style={{ fontSize: '.8rem', marginBottom: 10 }}>{t(overall ? 'aim_legend_overall' : 'aim_legend')}</div>
+      <div className="stats">
+        <Cmp refMode={overall} recent={R.first_bullet_height} label={t('First bullet height')} me={aim.first_bullet_height} lobby={L.first_bullet_height} better="higher" suffix=""
+          hint={t('Head ≈ 64, chest ≈ 46')} />
+        <Cmp refMode={overall} recent={R.head_level_pct} label={t('First bullets at head height')} me={aim.head_level_pct} lobby={L.head_level_pct} better="higher" />
+        <Cmp refMode={overall} recent={R.first_bullet_hit_pct} label={t('First-bullet hit rate')} me={aim.first_bullet_hit_pct ?? null} lobby={L.first_bullet_hit_pct} better="higher" />
+        <Cmp refMode={overall} recent={R.accuracy} label={t('Accuracy (aimed bullets)')} me={aim.accuracy} lobby={L.accuracy} better="higher" />
+        <Cmp refMode={overall} recent={R.hs_hit_share} label={t('Head share of hits')} me={aim.hs_hit_share} lobby={L.hs_hit_share} better="higher" />
+      </div>
+
+      <div className="grid g2">
+        <div className="card">
+          <h3><Icon name="crosshair" color="var(--accent)" />{t('Bullet placement')}
+            <span className="hint">
+              <span className="seg">
+                <button className={mode === 'first' ? 'on' : ''} onClick={() => setMode('first')}>{t('First bullet')}</button>
+                <button className={mode === 'spray' ? 'on' : ''} onClick={() => setMode('spray')}>{t('Spray')}</button>
+              </span>
+            </span>
+          </h3>
+          <div className="row" style={{ alignItems: 'flex-start', gap: 18 }}>
+            <Placement pts={mode === 'first' ? aim.placement_first || [] : aim.placement_spray || []} spray={mode === 'spray'} />
+          </div>
+          <div className="legend" style={{ marginTop: 10 }}>
+            <span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#51cf66' }} />{t('Head hit')}</span>
+            <span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#94d82d' }} />{t('Body hit')}</span>
+            <span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#ff6b6b' }} />{t('Miss')}</span>
+          </div>
+          <div className="muted" style={{ fontSize: '.8rem' }}>{t('placement_note')}</div>
+        </div>
+        <div className="card">
+          <h3><Icon name="headshot" color="#ffd43b" />{t('Where your hits land')}</h3>
+          {hg.map((g) => (
+            <div key={g.group} style={{ marginBottom: 9 }}>
+              <div className="row between" style={{ fontSize: '.85rem', marginBottom: 4 }}>
+                <span>{zh ? HG_ZH[g.group] || g.group : g.group.replace('_', ' ')}</span>
+                <span className="muted">{g.hits} · {Math.round(g.share * 100)}%</span>
+              </div>
+              <Bar value={g.share} color={g.group === 'head' ? '#51cf66' : g.group === 'chest' || g.group === 'neck' ? '#94d82d' : '#ffd43b'} />
+            </div>
+          ))}
+          <h3 style={{ marginTop: 18 }}><Icon name="bullets" color="#adb5bd" />{t('Accuracy by bullet number')}</h3>
+          <ResponsiveContainer width="100%" height={150}>
+            <BarChart data={aim.accuracy_by_bullet || []}>
+              <XAxis dataKey="bucket" stroke="#8b95a8" fontSize={12} />
+              <YAxis stroke="#8b95a8" fontSize={12} unit="%" width={40} />
+              <Tooltip {...tip} formatter={(v) => `${v}%`} />
+              <RBar dataKey="hit_pct" name={t('Hit %')} radius={[6, 6, 0, 0]}>
+                {(aim.accuracy_by_bullet || []).map((d, i) => <Cell key={i} fill={i === 0 ? '#ff8a3d' : '#5c9ded'} />)}
+              </RBar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      <div className="section"><Icon name="target-arrows" color="var(--accent)" />{t('How many shots until you hit')}</div>
+      <div className="grid g32">
+        <div className="card">
+          <SortTable rows={aim.by_weapon || []} rowKey={(w) => w.wclass} defaultSort="engagements"
+            columns={[{ key: 'wclass', label: t('Weapon'), num: false, render: (w) => (zh ? WC_ZH[w.wclass] || w.wclass : w.wclass) },
+              { key: 'engagements', label: t('Fights') }, { key: 'hit_any_pct', label: t('Landed a hit'), render: (w) => `${fmt(w.hit_any_pct)}%` },
+              { key: 'first_bullet_hit_pct', label: t('1st bullet hit'), render: (w) => `${fmt(w.first_bullet_hit_pct)}%` },
+              { key: 'shots_to_first_hit', label: t('Shots to 1st hit'), render: (w) => fmt(w.shots_to_first_hit, 2) },
+              { key: 'shots_to_kill', label: t('Shots to kill'), render: (w) => fmt(w.shots_to_kill, 2) },
+              { key: 'hs_kill_pct', label: t('HS kills'), render: (w) => (w.hs_kill_pct == null ? '–' : `${fmt(w.hs_kill_pct)}%`) }]} />
+          <div className="muted" style={{ fontSize: '.8rem', marginTop: 8 }}>{t('fights_note', { n: aim.no_hit_engagements })}</div>
+        </div>
+        <div className="card">
+          <h3>{t('Bullet that landed first')}</h3>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={aim.first_hit_hist || []}>
+              <XAxis dataKey="n" stroke="#8b95a8" fontSize={12} />
+              <YAxis stroke="#8b95a8" fontSize={12} width={30} allowDecimals={false} />
+              <Tooltip {...tip} />
+              <RBar dataKey="count" name={t('Fights')} fill="#ff8a3d" radius={[6, 6, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      <div className="section"><Icon name="person" color="var(--blue)" />{t('Movement')}</div>
+      <div className="stats">
+        <Cmp refMode={overall} recent={R.first_moving_pct} label={t('First shot while moving')} me={aim.first_moving_pct} lobby={L.first_moving_pct} />
+        <Cmp refMode={overall} recent={R.spray_moving_pct} label={t('Strafing during spray')} me={aim.spray_moving_pct} lobby={L.spray_moving_pct} />
+        <Cmp refMode={overall} recent={R.crouch_spray_pct} label={t('Crouch during spray')} me={aim.crouch_spray_pct} lobby={L.crouch_spray_pct} />
+        <Cmp refMode={overall} recent={R.stop_ms_median} label={t('Stop → shot (median)')} me={aim.stop_ms_median} lobby={L.stop_ms_median} better={null} suffix=" ms" hint={t('Good counter-strafe: 100-200 ms')} />
+        <Cmp refMode={overall} recent={R.first_airborne_pct} label={t('Jump shots')} me={aim.first_airborne_pct} lobby={L.first_airborne_pct} />
+        <Cmp refMode={overall} recent={R.jumps_per_round} label={t('Jumps per round')} me={aim.jumps_per_round} lobby={L.jumps_per_round} suffix="" />
+      </div>
+      <div className="grid g32">
+        <div className="card">
+          <h3>{t('How you peek')}<span className="hint">{t('per fight')}</span></h3>
+          <SortTable rows={(aim.peeks || []).filter((p) => p.count)} rowKey={(p) => p.key} defaultSort="share"
+            columns={[{ key: 'label', label: t('Peek'), num: false, render: (p) => (zh ? p.label_zh : p.label) },
+              { key: 'share', label: t('Share'), render: (p) => <div className="row" style={{ justifyContent: 'flex-end' }}><div style={{ width: 70 }}><Bar value={p.share} color={p.key === 'moving' ? '#ff6b6b' : '#5c9ded'} /></div>{Math.round(p.share * 100)}%</div> },
+              { key: 'first_hit_pct', label: t('1st bullet hit'), render: (p) => `${fmt(p.first_hit_pct)}%` },
+              { key: 'kill_pct', label: t('Won the fight'), render: (p) => `${fmt(p.kill_pct)}%` }]} />
+        </div>
+        <div className="card">
+          <h3>{t('Time from stop to first shot')}</h3>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={aim.stop_ms_hist || []}>
+              <XAxis dataKey="bucket" stroke="#8b95a8" fontSize={11} />
+              <YAxis stroke="#8b95a8" fontSize={12} width={30} allowDecimals={false} />
+              <Tooltip {...tip} />
+              <RBar dataKey="count" name={t('Fights')} radius={[6, 6, 0, 0]}>
+                {(aim.stop_ms_hist || []).map((d, i) => <Cell key={i} fill={i === 1 || i === 2 ? '#51cf66' : i === 0 ? '#ffd43b' : '#ff922b'} />)}
+              </RBar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+    </div>
+  )
+}

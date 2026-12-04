@@ -1,0 +1,230 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { api } from '../api'
+import { useLang, useT } from '../i18n'
+import Icon from './Icon'
+import MapCanvas from './MapCanvas'
+import SortTable from './SortTable'
+import { Badge, Bar, fmt, mapName, sideChip, Spinner } from './ui'
+
+const pctf = (v) => (v == null ? '–' : `${fmt(v)}%`)
+const UT = { smoke: ['smoke-bomb', '#ced4da'], flash: ['flash-grenade', '#f2b705'], he: ['grenade', '#94d82d'], molotov: ['molotov', '#e8590c'] }
+const tip = { contentStyle: { background: '#121925', border: '1px solid #222c3f', borderRadius: 10 } }
+
+export function useHabits(sid, maps, last, tick) {
+  const [h, setH] = useState(null)
+  useEffect(() => { if (sid) { setH(null); api.habits(sid, maps, last).then(setH).catch(() => setH({ maps: [] })) } }, [sid, maps, last, tick])
+  return h
+}
+
+// ------------------------------------------------------------------ maps
+export function MapsPanel({ h }) {
+  const t = useT(), lang = useLang(), zh = lang === 'zh'
+  if (!h) return <Spinner />
+  const rows = h.maps.flatMap((m) => m.sides.map((s) => ({ ...s, map: m.map, rating: m.rating, matches: m.matches, wins: m.wins })))
+  return (
+    <div>
+      <div className="card">
+        <h3><Icon name="treasure-map" color="var(--accent)" />{t('Map & side overview')}</h3>
+        <SortTable rows={rows} rowKey={(r) => r.map + r.side} defaultSort="rounds"
+          columns={[
+            { key: 'map', label: t('Map'), num: false, render: (r) => <b>{mapName(r.map)}</b> },
+            { key: 'side', label: t('Side'), num: false, render: (r) => sideChip(r.side) },
+            { key: 'rounds', label: t('Rounds') },
+            { key: 'win_pct', label: t('Round win %'), render: (r) => pctf(r.win_pct), cls: (r) => (r.win_pct >= 55 ? 'good' : r.win_pct <= 45 ? 'bad' : '') },
+            { key: 'kd', label: 'K/D', cls: (r) => (r.kd >= 1.1 ? 'good' : r.kd < 0.9 ? 'bad' : '') },
+            { key: 'kpr', label: 'KPR' },
+            { key: 'survival_pct', label: t('Survival %'), render: (r) => pctf(r.survival_pct) },
+            { key: 'opening', label: t('Opening duels'), value: (r) => r.opening_k - r.opening_d, render: (r) => `${r.opening_k}-${r.opening_d}` },
+            { key: 'opening_rate', label: t('Takes opening %'), render: (r) => pctf(r.opening_rate) },
+            { key: 'awp_round_pct', label: t('AWP rounds'), render: (r) => pctf(r.awp_round_pct) },
+          ]} />
+      </div>
+      {h.maps.map((m) => (
+        <div key={m.map} className="card" style={{ marginTop: 14 }}>
+          <h3><span className="mapthumb" style={{ height: 34, padding: '0 14px', fontSize: '.8rem' }}>{mapName(m.map)}</span>
+            {m.matches} {t('matches')} · {m.wins}W<span className="hint"><Badge sm r={m.rating} /></span></h3>
+          <div className="verdict">{m.verdict.map((v, i) => <span key={i} className={v.good ? 'g' : 'b'}>{v.good ? '＋' : '－'} {zh ? v.zh : v.en}</span>)}</div>
+          <div className="grid g2" style={{ marginTop: 14 }}>
+            {m.sides.map((s) => (
+              <div key={s.side}>
+                <div className="row" style={{ marginBottom: 8 }}>{sideChip(s.side)}<span className="muted" style={{ fontSize: '.82rem' }}>{s.rounds} {t('Rounds')} · {t('Round win %')} {pctf(s.win_pct)}</span></div>
+                <SortTable rows={s.roles} rowKey={(r) => r.role} defaultSort="rounds"
+                  columns={[{ key: 'role', label: t('Role'), num: false, render: (r) => (zh ? r.label_zh : r.label) },
+                    { key: 'rounds', label: t('Rounds'), render: (r) => `${r.rounds} (${Math.round(r.share * 100)}%)` },
+                    { key: 'win_pct', label: t('Round win %'), render: (r) => pctf(r.win_pct) }, { key: 'kpr', label: 'KPR' }]} />
+                <SortTable rows={s.weapons || []} rowKey={(r) => r.wclass} defaultSort="rounds"
+                  columns={[{ key: 'wclass', label: t('Main weapon'), num: false, render: (r) => t(r.wclass) }, { key: 'rounds', label: t('Rounds') },
+                    { key: 'win_pct', label: t('Round win %'), render: (r) => pctf(r.win_pct) }, { key: 'kpr', label: 'KPR' }]} />
+                <SortTable rows={s.buys} rowKey={(r) => r.buy}
+                  columns={[{ key: 'buy', label: t('Economy'), num: false, render: (r) => (zh ? r.label_zh : r.label) }, { key: 'rounds', label: t('Rounds') },
+                    { key: 'win_pct', label: t('Round win %'), render: (r) => pctf(r.win_pct) }, { key: 'kpr', label: 'KPR' },
+                    { key: 'survival_pct', label: t('Survival %'), render: (r) => pctf(r.survival_pct) }]} />
+                {s.post_plant?.length > 0 && <SortTable rows={s.post_plant} rowKey={(r) => r.place} defaultSort="rounds"
+                  columns={[{ key: 'place', label: t('Post-plant spot'), num: false }, { key: 'rounds', label: t('Rounds') },
+                    { key: 'win_pct', label: t('Round win %'), render: (r) => pctf(r.win_pct) }, { key: 'avg_dist', label: t('Distance to bomb') }]} />}
+                {s.rotation && <div className="muted" style={{ fontSize: '.82rem', marginTop: 6 }}>
+                  {t('rotation_line', { n: s.rotation.rounds, p: Math.round(s.rotation.share * 100), s: fmt(s.rotation.start_t), d: fmt(s.rotation.duration), w: fmt(s.rotation.win_pct) })}</div>}
+              </div>))}
+          </div>
+        </div>))}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ engagement habits
+export function EngagePanel({ h }) {
+  const t = useT(), lang = useLang()
+  if (!h) return <Spinner />
+  const e = h.engagements || {}
+  const o = e.opening || {}
+  return (
+    <div>
+      <div className="stats">
+        <div className="stat"><div className="l">{t('Fights won')}</div><div className="v">{pctf(e.fight_win_pct)}</div></div>
+        <div className="stat"><div className="l">{t('Typical fight distance')}</div><div className="v">{fmt(e.avg_fight_dist, 0)}</div><div className="d muted">{t('game units')}</div></div>
+        <div className="stat"><div className="l">{t('Takes the opening duel')}</div><div className="v">{pctf(o.involved_pct)}</div><div className="d muted">{o.won}-{o.lost} · {pctf(o.win_pct)}</div></div>
+        <div className="stat"><div className="l">{t('Round win after opening kill')}</div><div className="v good">{pctf(o.round_win_after_k)}</div><div className="d muted">{t('after opening death')} {pctf(o.round_win_after_d)}</div></div>
+        <div className="stat"><div className="l">{t('First contact of the round')}</div><div className="v">{pctf(e.first_contact_pct)}</div><div className="d muted">{t('of rounds')}</div></div>
+        <div className="stat"><div className="l">{t('Killed by AWP')}</div><div className="v">{pctf(e.awp_death_pct)}</div></div>
+      </div>
+      <div className="grid g2">
+        <div className="card"><h3><Icon name="target-arrows" color="var(--accent)" />{t('Fights by distance')}</h3>
+          <SortTable rows={e.distance || []} rowKey={(r) => r.band}
+            columns={[{ key: 'band', label: t('Distance'), num: false, sortable: false, render: (r) => (lang === 'zh' ? r.label_zh : r.band) },
+              { key: 'fights', label: t('Fights'), render: (r) => `${r.fights} (${Math.round(r.share * 100)}%)` }, { key: 'won', label: t('Won') }, { key: 'lost', label: t('Lost') },
+              { key: 'win_pct', label: t('Win %'), render: (r) => pctf(r.win_pct), cls: (r) => (r.win_pct >= 55 ? 'good' : r.win_pct <= 45 ? 'bad' : '') },
+              { key: 'first_hit_pct', label: t('1st bullet hit'), render: (r) => pctf(r.first_hit_pct) }]} />
+          <h3 style={{ marginTop: 16 }}><Icon name="rifle" color="var(--blue)" />{t('Fights by weapon')}</h3>
+          <SortTable rows={e.by_weapon || []} rowKey={(r) => r.wclass} defaultSort="fights"
+            columns={[{ key: 'wclass', label: t('Weapon'), num: false, render: (r) => t(r.wclass) }, { key: 'fights', label: t('Fights') },
+              { key: 'win_pct', label: t('Win %'), render: (r) => pctf(r.win_pct) }, { key: 'avg_dist', label: t('Typical distance') }]} />
+        </div>
+        <div className="card"><h3><Icon name="stopwatch" color="var(--accent)" />{t('When fights happen')}</h3>
+          <SortTable rows={e.fight_timing || []} rowKey={(r) => r.phase}
+            columns={[{ key: 'phase', label: t('Round time'), num: false }, { key: 'fights', label: t('Fights') },
+              { key: 'win_pct', label: t('Win %'), render: (r) => pctf(r.win_pct), cls: (r) => (r.win_pct >= 55 ? 'good' : r.win_pct <= 45 ? 'bad' : '') }]} />
+          <h3 style={{ marginTop: 16 }}><Icon name="death-skull" color="var(--bad)" />{t('What kills them')}</h3>
+          {(e.killed_by || []).map((k) => <div key={k.weapon} style={{ marginBottom: 8 }}><div className="row between" style={{ fontSize: '.85rem', marginBottom: 3 }}><span>{k.weapon}</span><span className="muted">{k.deaths} · {Math.round(k.share * 100)}%</span></div><Bar value={k.share} color="#ff6b6b" /></div>)}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ progress
+export function ProgressPanel({ h }) {
+  const t = useT(), lang = useLang()
+  if (!h) return <Spinner />
+  const p = h.progress || {}
+  if (!p.metrics) return <div className="card muted">{t('Need at least 2 matches')}</div>
+  return (
+    <div>
+      <div className="card">
+        <h3><Icon name="sands-of-time" color="var(--accent)" />{t('Are you improving?')}<span className="hint">{t('progress_hint', { a: p.split, b: p.matches - p.split })}</span></h3>
+        <SortTable rows={p.metrics} rowKey={(r) => r.key}
+          columns={[{ key: 'label', label: t('Metric'), num: false, render: (r) => (lang === 'zh' ? r.label_zh : r.label) },
+            { key: 'before', label: t('Before') }, { key: 'now', label: t('Now') },
+            { key: 'chg', label: t('Change'), value: (r) => (r.now - r.before) * (r.higher_is_better ? 1 : -1),
+              render: (r) => <span className={r.better ? 'good' : 'bad'}>{r.better ? '▲' : '▼'} {fmt(Math.abs(r.now - r.before), 2)}</span> }]} />
+      </div>
+      <div className="card" style={{ marginTop: 14 }}>
+        <h3>{t('Per match')}</h3>
+        <ResponsiveContainer width="100%" height={260}>
+          <LineChart data={(p.series || []).map((r, i) => ({ ...r, i: i + 1 }))}>
+            <CartesianGrid stroke="#1d2534" /><XAxis dataKey="i" stroke="#8b95a8" fontSize={12} />
+            <YAxis stroke="#8b95a8" fontSize={12} /><Tooltip {...tip} />
+            <Line dataKey="height" name={t('First bullet height')} stroke="#ffd43b" strokeWidth={2} />
+            <Line dataKey="moving" name={t('First shot while moving')} stroke="#ff6b6b" strokeWidth={2} />
+            <Line dataKey="fb" name={t('1st bullet hit')} stroke="#51cf66" strokeWidth={2} />
+            <Line dataKey="crouch" name={t('Crouch during spray')} stroke="#5c9ded" strokeWidth={2} />
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ playbook
+export function PlaybookPanel({ sid, maps, last, tick }) {
+  const t = useT(), lang = useLang(), zh = lang === 'zh'
+  const [map, setMap] = useState(maps[0])
+  const [side, setSide] = useState('T')
+  const [pb, setPb] = useState(null)
+  const [slice, setSlice] = useState(1)
+  const [layer, setLayer] = useState('pos')
+  useEffect(() => { if (!maps.includes(map)) setMap(maps[0]) }, [maps.join()])
+  useEffect(() => { if (sid && map) { setPb(null); api.playbook(sid, map, side, last).then(setPb) } }, [sid, map, side, last, tick])
+  const pts = useMemo(() => {
+    if (!pb || !pb.slices) return []
+    if (layer === 'pos') return (pb.slices[slice]?.points || []).map((p) => ({ ...p, color: side === 'T' ? '#e8b04b' : '#5c9ded', r: 2.2 }))
+    if (layer === 'util') return pb.utility.flatMap((u) => u.points.map((p) => ({ ...p, color: UT[u.type]?.[1] || '#fff', r: 4 })))
+    return [...pb.kills.map((k) => ({ ...k, color: '#51cf66', r: 4 })), ...pb.deaths.map((d) => ({ ...d, color: '#ff6b6b', r: 4 }))]
+  }, [pb, slice, layer])
+  return (
+    <div>
+      <div className="filters">
+        <span className="muted" style={{ fontSize: '.82rem', fontWeight: 700 }}>{t('Map')}</span>
+        {maps.map((m) => <button key={m} className={`pill ${m === map ? 'on' : ''}`} onClick={() => setMap(m)}>{mapName(m)}</button>)}
+        <span className="seg" style={{ marginLeft: 10 }}>{['T', 'CT'].map((s) => <button key={s} className={side === s ? 'on' : ''} onClick={() => setSide(s)}>{s}</button>)}</span>
+      </div>
+      {!pb ? <Spinner /> : !pb.rounds ? <div className="card muted">{t('No rounds on this side yet')}</div> : <>
+        <div className="stats">
+          <div className="stat"><div className="l">{t('Rounds analysed')}</div><div className="v">{pb.rounds}</div><div className="d muted">{pb.matches} {t('matches')}</div></div>
+          <div className="stat"><div className="l">{t('Predictability')}</div><div className="v" style={{ color: pb.predictability >= 55 ? 'var(--bad)' : pb.predictability >= 35 ? 'var(--mid)' : 'var(--good)' }}>{fmt(pb.predictability, 0)}<span style={{ fontSize: '1rem' }}>/100</span></div><div className="d muted">{t('predict_hint')}</div></div>
+          <div className="stat"><div className="l">{t('Utility per round')}</div><div className="v">{fmt(pb.utility_per_round, 2)}</div><div className="d muted">{t('First utility at')} {fmt(pb.first_util_t)}s</div></div>
+          <div className="stat"><div className="l">{t('Avg death time')}</div><div className="v">{fmt(pb.avg_death_t)}s</div></div>
+          <div className="stat"><div className="l">{t('AWP rounds')}</div><div className="v">{pctf(pb.awp_round_pct)}</div></div>
+        </div>
+        <div className="card" style={{ marginBottom: 14 }}>
+          <h3><Icon name="radar-sweep" color="var(--accent)" />{t('Scouting notes')}</h3>
+          {pb.tells.map((x, i) => <div key={i} style={{ marginBottom: 6 }}>• {zh ? x.zh : x.en}</div>)}
+        </div>
+        <div className="card" style={{ marginBottom: 14 }}>
+          <h3><Icon name="sands-of-time" color="var(--accent)" />{t('Typical round')}<span className="hint">{t('most common place at each moment')}</span></h3>
+          <div className="typ">{pb.typical.map((x) => (
+            <div key={x.t} className="st"><div style={{ fontWeight: 850 }}>{x.t}s</div><div style={{ fontWeight: 700, marginTop: 4 }}>{x.place}</div>
+              <div className="muted" style={{ fontSize: '.75rem' }}>{Math.round(x.share * 100)}%{x.second ? ` · ${t('or')} ${x.second}` : ''}</div>
+              <div className="muted" style={{ fontSize: '.7rem' }}>{t('alive')} {Math.round(x.alive_pct * 100)}%</div></div>))}</div>
+        </div>
+        <div className="grid g2">
+          <div className="card">
+            <h3><Icon name="treasure-map" color="var(--accent)" />{t('Where at what time')}
+              <span className="hint"><span className="seg">
+                {[['pos', 'Positions'], ['util', 'Utility'], ['kd', 'Kills & deaths']].map(([k, l]) => <button key={k} className={layer === k ? 'on' : ''} onClick={() => setLayer(k)}>{t(l)}</button>)}
+              </span></span></h3>
+            {layer === 'pos' && <div className="slices" style={{ marginBottom: 10 }}>
+              {pb.slices.map((s, i) => <button key={s.slice} className={slice === i ? 'on' : ''} onClick={() => setSlice(i)}>
+                <div style={{ fontWeight: 800, fontSize: '.85rem' }}>{s.slice}</div>
+                <div className="muted" style={{ fontSize: '.72rem' }}>{s.places[0] ? `${s.places[0].place} ${Math.round(s.places[0].share * 100)}%` : '–'}</div></button>)}
+            </div>}
+            <MapCanvas map={map} points={pts} heat={layer === 'pos'} size={620} />
+            {layer === 'util' && <div className="legend" style={{ marginTop: 8 }}>{Object.entries(UT).map(([k, [ic, c]]) => <span key={k}><Icon name={ic} size={14} color={c} />{t(k === 'he' ? 'HE' : k[0].toUpperCase() + k.slice(1))}</span>)}</div>}
+            {layer === 'kd' && <div className="legend" style={{ marginTop: 8 }}><span style={{ color: '#51cf66' }}>● {t('Kills')}</span><span style={{ color: '#ff6b6b' }}>● {t('Deaths')}</span></div>}
+          </div>
+          <div>
+            {layer === 'pos' && <div className="card" style={{ marginBottom: 14 }}>
+              <h3>{pb.slices[slice]?.slice} · {t('where they are')}</h3>
+              {(pb.slices[slice]?.places || []).map((p) => <div key={p.place} style={{ marginBottom: 8 }}><div className="row between" style={{ fontSize: '.86rem', marginBottom: 3 }}><span>{p.place}</span><span className="muted">{p.rounds} · {Math.round(p.share * 100)}%</span></div><Bar value={p.share} /></div>)}
+            </div>}
+            <div className="card" style={{ marginBottom: 14 }}>
+              <h3><Icon name="backup" color="var(--blue)" />{t('Role')}</h3>
+              <SortTable rows={pb.roles} rowKey={(r) => r.role} defaultSort="rounds"
+                columns={[{ key: 'role', label: t('Role'), num: false, render: (r) => (zh ? r.label_zh : r.label) },
+                  { key: 'rounds', label: t('Rounds'), render: (r) => `${r.rounds} (${Math.round(r.share * 100)}%)` },
+                  { key: 'win_pct', label: t('Round win %'), render: (r) => pctf(r.win_pct) }]} />
+            </div>
+            <div className="card">
+              <h3><Icon name="smoke-bomb" color="#ced4da" />{t('Utility habits')}</h3>
+              <SortTable rows={pb.utility} rowKey={(r) => `${r.type}${r.x}${r.y}`} defaultSort="count" maxHeight={420}
+                columns={[{ key: 'type', label: t('Type'), num: false, render: (r) => <Icon name={UT[r.type]?.[0]} size={18} color={UT[r.type]?.[1]} title={r.type} /> },
+                  { key: 'place', label: t('Lands at'), num: false }, { key: 'throw_place', label: t('Thrown from'), num: false },
+                  { key: 'avg_t', label: t('Time'), render: (r) => `${fmt(r.avg_t)}s` }, { key: 'count', label: t('Times') },
+                  { key: 'spread', label: t('Lineup'), title: t('Average distance from the usual landing spot'), render: (r) => (r.count < 2 ? '–' : r.consistent ? <span className="good">{t('Same spot')}</span> : `±${r.spread}`) }]} />
+            </div>
+          </div>
+        </div>
+      </>}
+    </div>
+  )
+}
