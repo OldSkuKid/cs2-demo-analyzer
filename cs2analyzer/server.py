@@ -329,6 +329,7 @@ def main(host="127.0.0.1", port=8765, open_browser=True):
     import uvicorn
     if open_browser:
         threading.Timer(1.5, lambda: webbrowser.open(f"http://{host}:{port}")).start()
+    print(f"CS2 Demo Analyzer v{__version__}  http://{host}:{port}")
     uvicorn.run(app, host=host, port=port, log_level="warning")
 
 

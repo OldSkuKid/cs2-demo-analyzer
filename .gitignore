@@ -28,3 +28,6 @@ screenshots/
 *.key
 .DS_Store
 Thumbs.db
+
+# release zips
+dist/

@@ -7,10 +7,10 @@ The interface is in Chinese by default, and you can switch it to English at the 
 ## Quick start (Windows)
 
 1. Install Python 3.11 or newer from <https://www.python.org/downloads/>, and tick "Add python.exe to PATH" during setup.
-2. Unzip this folder anywhere, for example `C:\Users\<you>\cs2-demo-analyzer`.
+2. Download the latest `cs2-demo-analyzer-vX.Y.Z.zip` from [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) and unzip it anywhere, for example `C:\Users\<you>\cs2-demo-analyzer-v1.3.0`.
 3. Double-click **`start.bat`**. The first run sets up a private Python environment, which takes a few minutes and needs internet once. After that, the app opens in your browser at <http://127.0.0.1:8765>.
 
-The app reads `%APPDATA%\Wmpvp\demo` by default, which is where the Perfect World client stores demos. You can change the folder and your in-game name (or SteamID64) under **Settings**. Set the name once on first launch..
+The app reads `%APPDATA%\Wmpvp\demo` by default, which is where the Perfect World client stores demos. You can change the folder and your in-game name (or SteamID64) under **Settings**. Set the name once on first launch.
 
 Every new demo in the folder is **imported automatically in the background**, using several CPU cores, and a progress bar appears in the sidebar. A demo takes 5 to 10 seconds. After that, everything is read from a local DuckDB database (`%USERPROFILE%\.cs2analyzer\history.duckdb`), so pages stay fast with hundreds or thousands of demos. Click **Import new demos** after a play session, or just restart the app.
 
@@ -120,7 +120,7 @@ CS2 demos record no key presses, so these numbers are reconstructed from the dat
 - **Positions:** every player's position each second of each live round, with the callout name for that spot. The callout comes from the demo, and every map coordinate is assigned one.
 - **Roles:**
   - On T: **entry** if they took the opening duel or the first contact; **lurk** if, for most of 10-45 s, they were more than 900 units from every teammate; otherwise **support**.
-  - On CT: **aggressive** if they took the first fight within 30 s; **rotate** if they moved more than 1200 units away from where they stood at 15 s; otherwise **anchor**.
+  - On CT: **aggressive** if they took the first fight within 30 s; **rotate** if, after settling on a spot (staying within 200 units for 5 s between 8 and 35 s), they left it and got more than 1200 units away within 20 s before the bomb was planted; **retake** if they did that after the plant; otherwise **anchor**.
 - **Utility:** each grenade's landing spot comes from its detonation event. It is matched to the throw for the time and the throw position. Landing spots closer than 220 units are grouped together. A group counts as the **same lineup** when the average spread is under 80 units.
 - **Predictability:** how often the player is in their single most common spot at 5, 10, 15, 20, 25 and 30 s into the round, averaged and shown out of 100.
 
@@ -145,6 +145,22 @@ cs2analyzer/
   web/          built React app (source in frontend/, `npm run build`)
   cli.py        `cs2a` command
 tests/          synthetic-data tests (no .dem needed) + optional real-demo smoke tests
+```
+
+## Versions and releases
+
+The app version is shown at the bottom of the sidebar and in **Settings**. Versions follow semantic versioning (MAJOR.MINOR.PATCH), and every change is listed in [CHANGELOG.md](CHANGELOG.md).
+
+To update, download the new zip from [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases), unzip it next to the old one and run its `start.bat`. Your history and settings live in `%USERPROFILE%\.cs2analyzer`, so they carry over. A new version re-parses your demos once in the background.
+
+Making a release:
+
+```bash
+python scripts/bump_version.py 1.4.0      # updates cs2analyzer/__init__.py, frontend/package.json, CHANGELOG.md
+# fill in CHANGELOG.md, then rebuild the UI:
+cd frontend && npx vite build && cd ..
+git commit -am "Release v1.4.0" && git tag v1.4.0 && git push --tags
+python scripts/make_release.py           # dist/cs2-demo-analyzer-v1.4.0.zip, attach it to the GitHub release
 ```
 
 ## Tests
