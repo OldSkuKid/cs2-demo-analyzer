@@ -237,8 +237,11 @@ def summarize(bullets: pd.DataFrame, bursts: pd.DataFrame, footsteps: int = 0, j
         n = len(bursts)
         out["weapon_mix"] = [{"wclass": wc, "fights": int((bursts["wclass"] == wc).sum()),
                               "share": round(float((bursts["wclass"] == wc).mean()), 3)} for wc in MAIN_CLASSES if (bursts["wclass"] == wc).any()]
-        sn = float((bursts["wclass"] == "sniper").mean()) if n else 0
-        out["weapon_role"] = "awper" if sn >= 0.35 else "hybrid" if sn >= 0.15 else "rifler"
+        # role from primary-weapon fights only: every AWPer also fights with pistols on ecos and when the AWP is empty
+        prim = bursts[bursts["wclass"].isin(["rifle", "sniper", "smg", "shotgun"])]
+        sn = float((prim["wclass"] == "sniper").mean()) if len(prim) else 0
+        out["sniper_share"] = round(sn, 3)
+        out["weapon_role"] = "awper" if sn >= 0.4 else "hybrid" if sn >= 0.15 else "rifler"
     out["classes"] = classes
     return out
 

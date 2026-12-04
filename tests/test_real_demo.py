@@ -53,3 +53,10 @@ def test_real_demo_playbook(tmp_path):
     assert 0 <= pb["predictability"] <= 100
     e = habits.engagements(db, sid)
     assert e["distance"] and e["opening"]["rounds"] >= 20
+    from cs2analyzer.recurring import MIN_HITS, recurring_problems
+    mids = list(db.q("SELECT match_id FROM matches")["match_id"])
+    for s in db.q("SELECT DISTINCT steamid FROM player_rounds")["steamid"]:
+        rec = recurring_problems(db, s, mids)
+        for r in rec["items"]:
+            assert r["rounds"] >= MIN_HITS and r["rate"] > r["lobby_rate"] and r["examples"]
+            assert r["matches_with"] <= r["matches_total"] and r["rounds"] <= r["rounds_total"]

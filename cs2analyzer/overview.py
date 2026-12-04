@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .history import DB, player_history, recurring_insights
+from .history import DB, player_history
+from .recurring import recurring_problems
 
 PHASE_ORDER = ["0-15s", "15-30s", "30-45s", "45-60s", "60-90s", "90s+"]
 TAGS = {
@@ -129,12 +130,12 @@ def player_overview(db: DB, steamid: str, maps: list[str] | None = None, last_n:
     trend["played_at"] = trend["played_at"].astype(str)
     death_points = deaths[["map", "side", "x", "y", "killer_x", "killer_y", "t", "phase", "place", "tags", "match_id", "round"]] \
         .dropna(subset=["x", "y"]).to_dict("records") if n_deaths else []
-    rec = recurring_insights(db, steamid, mids)
+    rec = recurring_problems(db, steamid, mids)
     ov = {
         "steamid": steamid, "name": hist["name"].iloc[-1], "totals": totals, "timing": timing, "kill_timing": k_timing,
         "places": places, "situations": sit, "buys": buys, "post_plant_deaths": post_plant, "mistakes": tag_rows,
         "shooting": shooting, "by_map": bymap, "trend": trend.to_dict("records"), "death_points": death_points,
-        "recurring": rec.to_dict("records") if not rec.empty else [], "maps": sorted(player_history(db, steamid)["map"].unique()),
+        "recurring": rec, "maps": sorted(player_history(db, steamid)["map"].unique()),
     }
     ov["aim"] = aim_overview(db, steamid, mids, w, int(hist["rounds"].sum()))
     ov["takeaways"] = takeaways(ov, rounds_side, n_deaths)

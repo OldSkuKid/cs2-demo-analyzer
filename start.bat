@@ -8,10 +8,10 @@ if not exist .venv\Scripts\python.exe (
   echo First run: setting up Python environment, this takes a few minutes...
   %PY% -m venv .venv || (echo Python 3.11+ is required: https://www.python.org/downloads/ & pause & exit /b 1)
 )
-if not exist .venv\installed-1.2.0 (
+if not exist .venv\installed-1.2.1 (
   .venv\Scripts\python.exe -m pip install --upgrade pip
   .venv\Scripts\python.exe -m pip install -e . || (pause & exit /b 1)
-  echo ok> .venv\installed-1.2.0
+  echo ok> .venv\installed-1.2.1
 )
 echo Starting CS2 Demo Analyzer at http://127.0.0.1:8765 ...
 .venv\Scripts\python.exe -m cs2analyzer.cli serve

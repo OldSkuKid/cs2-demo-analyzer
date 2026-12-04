@@ -17,7 +17,8 @@ ROLE_LABELS = {
     "entry": ("Entry (takes the first duel)", "突破手（打第一槍）"), "lurk": ("Lurk (alone, away from the team)", "自由人 / 繞後（獨自行動）"),
     "support": ("Support (follows, trades, utility)", "輔助（跟隊、補槍、道具）"),
     "aggressive": ("Aggressive (takes early fights on CT)", "前壓（CT 主動找早期對槍）"),
-    "anchor": ("Anchor (holds the same area)", "守點（固定守一區）"), "rotate": ("Rotator (leaves the area to help)", "回防 / 轉點"),
+    "anchor": ("Anchor (holds the same area)", "守點（固定守一區）"), "rotate": ("Rotator (leaves the area before the plant)", "轉點（下包前離開去支援）"),
+    "retake": ("Retaker (moves in after the plant)", "回防（下包後回來拆包）"),
 }
 BUY_LABELS = {"pistol": ("Pistol", "手槍局"), "eco": ("Eco", "經濟局"), "force": ("Force", "強起"), "full": ("Full buy", "長槍局")}
 SLICES = [(0, 10, "0-10s"), (10, 20, "10-20s"), (20, 30, "20-30s"), (30, 45, "30-45s"), (45, 60, "45-60s"), (60, 200, "60s+")]
@@ -104,11 +105,12 @@ def map_report(db: DB, sid: str, maps=None, last_n=None) -> dict:
                                      for pl, x in pp.groupby("pp_place")]
                 row["post_plant"].sort(key=lambda r: -r["rounds"])
             else:
-                rot = s[s["role"] == "rotate"]
-                row["rotation"] = {"rounds": int(len(rot)), "share": round(len(rot) / n, 3),
-                                   "start_t": round(float(rot["rot_t"].mean()), 1) if rot["rot_t"].notna().any() else None,
-                                   "duration": round(float(rot["rot_dur"].median()), 1) if rot["rot_dur"].notna().any() else None,
-                                   "win_pct": _pct(int(rot["won"].sum()), len(rot))}
+                for key, role in (("rotation", "rotate"), ("retake", "retake")):
+                    rot = s[s["role"] == role]
+                    row[key] = {"rounds": int(len(rot)), "share": round(len(rot) / n, 3),
+                                "start_t": round(float(rot["rot_t"].median()), 1) if rot["rot_t"].notna().any() else None,
+                                "duration": round(float(rot["rot_dur"].median()), 1) if rot["rot_dur"].notna().any() else None,
+                                "win_pct": _pct(int(rot["won"].sum()), len(rot))}
             entry["sides"].append(row)
         entry["verdict"] = _map_verdict(entry)
         out.append(entry)

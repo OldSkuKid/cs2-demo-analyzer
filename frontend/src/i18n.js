@@ -31,7 +31,9 @@ const ZH = {
   High: '高', Medium: '中', Low: '低', Strength: '優點', timing: '時機', combat: '對槍', teamplay: '團隊配合', utility: '道具',
   aim: '瞄準', position: '站位', mistake: '失誤', decision: '決策', 'Nothing flagged': '沒有發現明顯問題',
   'Data notes': '資料說明', 'Search players': '搜尋玩家', matches: '場', 'Match': '比賽', Date: '日期', Score: '比分',
-  'Estimated': '推算', 'flagged in {k} of {n} matches': '{n} 場中出現 {k} 場', Latest: '最近一次', 'Back': '返回',
+  'Estimated': '推算', 'flagged in {k} of {n} matches': '{n} 場中出現 {k} 場', 'Watch': '留意', 'No recurring problem clearly above the lobby.': '沒有明顯高於同場玩家的反覆問題。',
+  recurring_rule: '按回合計算，並和同場其他玩家比較。只列出：至少 {r} 個相關回合、發生 {k} 回合以上、比同場高 {g} 個百分點以上且高 30%、並在一半以上的場次出現。「留意」是略高於同場但還不明顯的項目。',
+  recurring_line: '{n} 回合中有 {k} 回合（{p}%），同場玩家 {l}%；這些回合輸了 {w}%；{mt} 場中出現 {m} 場', Latest: '最近一次', 'Back': '返回',
   'Deaths by round time': '依回合時間的陣亡分布', 'Your kills': '你的擊殺', 'Your deaths': '你的陣亡',
   'Where do you die on': '你在這張地圖哪裡死', 'Killer position': '擊殺者位置', 'Show killers': '顯示擊殺者',
   'Mistake examples': '失誤範例', 'Last {n} matches': '最近 {n} 場', 'K / D / A': 'K / D / A', 'HS %': '爆頭 %',
@@ -40,6 +42,8 @@ const ZH = {
 }
 
 const EN = {
+  recurring_rule: 'Counted per round and compared with the other players in the same matches. Listed only with at least {r} relevant rounds, {k}+ rounds where it happened, a rate {g}+ points and 30% above the lobby, and in at least half of the matches. "Watch" items are slightly above the lobby but not clearly.',
+  recurring_line: '{k} of {n} rounds ({p}%), lobby {l}%; {w}% of those rounds lost; in {m} of {mt} matches',
   placement_note: 'Each dot is where your crosshair was relative to the enemy body when you fired (game units; crouching enemies are scaled to standing). The first bullet has no recoil, so it shows your crosshair placement.',
   fights_note: 'A fight is a string of shots at the same enemy (gaps under 0.5s). In {n} fights you did not land a single hit.',
 }
@@ -101,12 +105,14 @@ Object.assign(ZH, {
   Times: '次數', Lineup: '道具點', 'Same spot': '固定點', 'Average distance from the usual landing spot': '與平常落點的平均距離',
   Smoke: '煙霧', Flash: '閃光', HE: '手雷', Molotov: '燃燒彈', 'No rounds on this side yet': '這個陣營還沒有回合資料',
   Maps: '地圖優缺點', Habits: '交戰習慣', Playbook: '戰術習慣', Progress: '進步追蹤', 'Things to work on': '要改進的 3 件事', 'Went well': '做得好',
-  rotation_line: '回防 {n} 回合（{p}%），平均 {s} 秒開始轉，{d} 秒到位，回合勝率 {w}%',
+  rotation_line: '下包前轉點 {n} 回合（{p}%），通常 {s} 秒離開原位，{d} 秒到位，回合勝率 {w}%',
+  retake_line: '下包後回防 {n} 回合（{p}%），通常 {s} 秒開始回，{d} 秒到位，回合勝率 {w}%',
   progress_hint: '前 {a} 場 vs 最近 {b} 場', predict_hint: '前 30 秒在同一位置的機率，越高越容易被預判',
   'Date': '日期', Result: '結果', 'All maps': '全部地圖', 'All results': '全部結果', 'Cards': '卡片', 'Table': '表格',
 })
 Object.assign(EN, {
-  rotation_line: 'Rotated in {n} rounds ({p}%), starting at {s}s on average and arriving after {d}s; {w}% of those rounds won',
+  rotation_line: 'Rotated before the plant in {n} rounds ({p}%), usually leaving at {s}s and arriving after {d}s; {w}% of those rounds won',
+  retake_line: 'Retook after the plant in {n} rounds ({p}%), usually leaving at {s}s and arriving after {d}s; {w}% of those rounds won',
   progress_hint: 'first {a} vs latest {b} matches', predict_hint: 'how often they are in the same spot in the first 30 s; higher = easier to read',
 })
 Object.assign(ZH, { Source: '平台', Score: '比分' })

@@ -63,8 +63,8 @@ export function MapsPanel({ h }) {
                 {s.post_plant?.length > 0 && <SortTable rows={s.post_plant} rowKey={(r) => r.place} defaultSort="rounds"
                   columns={[{ key: 'place', label: t('Post-plant spot'), num: false }, { key: 'rounds', label: t('Rounds') },
                     { key: 'win_pct', label: t('Round win %'), render: (r) => pctf(r.win_pct) }, { key: 'avg_dist', label: t('Distance to bomb') }]} />}
-                {s.rotation && <div className="muted" style={{ fontSize: '.82rem', marginTop: 6 }}>
-                  {t('rotation_line', { n: s.rotation.rounds, p: Math.round(s.rotation.share * 100), s: fmt(s.rotation.start_t), d: fmt(s.rotation.duration), w: fmt(s.rotation.win_pct) })}</div>}
+                {['rotation', 'retake'].filter((k) => s[k]?.rounds).map((k) => <div key={k} className="muted" style={{ fontSize: '.82rem', marginTop: 6 }}>
+                  {t(k + '_line', { n: s[k].rounds, p: Math.round(s[k].share * 100), s: fmt(s[k].start_t), d: fmt(s[k].duration), w: fmt(s[k].win_pct) })}</div>)}
               </div>))}
           </div>
         </div>))}

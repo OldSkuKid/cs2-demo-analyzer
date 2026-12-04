@@ -9,7 +9,8 @@ Roles are inferred from movement, because demos have no calls:
       lurk    alone: far from every teammate for most of 10-45 s
       support everything else (follows the pack, trades, flashes)
   CT  aggressive  took the first contact of the round / opening duel
-      rotate      left the area he held at 15 s and moved > 1200 units away before dying / round end
+      rotate      settled on a spot, then left it (> 1200 units) before the bomb was planted
+      retake      the same, but he left after the plant
       anchor      stayed in his area
 """
 from __future__ import annotations
@@ -98,6 +99,53 @@ def _dist(a, b):
     return float(np.hypot(a[0] - b[0], a[1] - b[1]))
 
 
+SETTLE_RANGE = (8, 35)    # s after freeze end in which a CT reaches his spot
+SETTLE_SPAN = 5           # s he must stay within SETTLE_RADIUS to count as settled
+SETTLE_RADIUS = 200
+ROTATE_DIST = 1200
+LEAVE_DIST = 250
+MAX_ROTATE_S = 20         # slower drifts are repositioning, not a rotation
+
+
+def _ct_movement(me: pd.DataFrame, plant_t):
+    """CT anchor / rotate / retake from where he settled, not from where he was at a fixed second.
+
+    Returns (role, rot_t, rot_dur). rot_t is when he left his spot, rot_dur how long until he was ROTATE_DIST away.
+    Leaving after the bomb was planted is a retake, before it a rotation."""
+    t = me["t"].to_numpy(float)
+    xy = me[["x", "y"]].to_numpy(float)
+    if not len(t):
+        return "anchor", None, None
+    settle = None
+    for i in range(len(t)):
+        if t[i] < SETTLE_RANGE[0]:
+            continue
+        if t[i] > SETTLE_RANGE[1]:
+            break
+        win = (t >= t[i]) & (t <= t[i] + SETTLE_SPAN)
+        if win.sum() >= SETTLE_SPAN and np.hypot(*(xy[win] - xy[i]).T).max() <= SETTLE_RADIUS:
+            settle = i
+            break
+    if settle is None:
+        later = np.nonzero(t >= 20)[0]
+        if not len(later):
+            return "anchor", None, None
+        settle = later[0]
+    d = np.hypot(*(xy - xy[settle]).T)
+    after = np.arange(len(t)) > settle
+    far = np.nonzero(after & (d > ROTATE_DIST))[0]
+    if not len(far):
+        return "anchor", None, None
+    arrive = far[0]
+    near = np.nonzero((np.arange(len(t)) < arrive) & (np.arange(len(t)) >= settle) & (d <= LEAVE_DIST))[0]
+    left = near[-1] if len(near) else settle
+    rot_t = float(t[left])
+    if t[arrive] - rot_t > MAX_ROTATE_S:
+        return "anchor", None, None
+    role = "retake" if plant_t is not None and rot_t >= plant_t else "rotate"
+    return role, rot_t, float(t[arrive] - rot_t)
+
+
 def player_rounds(p, pos: pd.DataFrame | None = None) -> pd.DataFrame:
     from .analysis import buy_types
     pos = positions(p) if pos is None else pos
@@ -129,6 +177,7 @@ def player_rounds(p, pos: pd.DataFrame | None = None) -> pd.DataFrame:
             first_contact = bool(f and sid in f)
             # role
             role = None
+            rot_t = rot_dur = None
             if len(me):
                 if side == "T":
                     if opening_res or first_contact:
@@ -146,24 +195,9 @@ def player_rounds(p, pos: pd.DataFrame | None = None) -> pd.DataFrame:
                     if ev_t is not None and ev_t <= 30:
                         role = "aggressive"
                     else:
-                        start = me[me["t"].between(13, 17)]
-                        if len(start):
-                            s0 = (float(start["x"].iloc[0]), float(start["y"].iloc[0]))
-                            later = me[me["t"] > 17]
-                            far = later[np.hypot(later["x"] - s0[0], later["y"] - s0[1]) > 1200]
-                            role = "rotate" if len(far) else "anchor"
-                        else:
-                            role = "anchor"
-            rot_t = None
-            if role == "rotate":
-                start = me[me["t"].between(13, 17)]
-                s0 = (float(start["x"].iloc[0]), float(start["y"].iloc[0]))
-                moved = me[(me["t"] > 15) & (np.hypot(me["x"] - s0[0], me["y"] - s0[1]) > 250)]
-                arrive = me[(me["t"] > 15) & (np.hypot(me["x"] - s0[0], me["y"] - s0[1]) > 1200)]
-                rot_t = float(moved["t"].iloc[0]) if len(moved) else None
-                rot_dur = float(arrive["t"].iloc[0]) - rot_t if len(arrive) and rot_t is not None else None
-            else:
-                rot_dur = None
+                        role, rot_t, rot_dur = _ct_movement(me, plants.get(rnd))
+            if role not in ("rotate", "retake"):
+                rot_t = rot_dur = None
             # post plant (T): where he stands 5 s after the plant
             pp_place = pp_dist = None
             pt = plants.get(rnd)
