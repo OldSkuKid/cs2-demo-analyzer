@@ -4,6 +4,18 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.4.1] - 2026-12-04
+
+### Changed
+- Chinese callouts now follow what Perfect World players use (from the Perfect World CS site's map guides,
+  17173 and cs2ai.cn), e.g. 匪家 / 警家, Mirage A1 / A 二樓 / VIP / 拱門 / 跳台 / 白車 / 超市,
+  Nuke 匪廳 / 鐵門 / 黃房 / 橫樑, Ancient 遺跡 / B 長 / B 斜 / 黑屋 / 甜甜圈 / A 廳.
+- Inferno place names added.
+
+### Added
+- Rename any place yourself in `%USERPROFILE%\.cs2analyzer\callouts.json`.
+- `scripts/unmapped_places.py` lists place names in your history that have no callout yet.
+
 ## [1.4.0] - 2026-12-04
 
 ### Added

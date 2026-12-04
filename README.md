@@ -147,6 +147,16 @@ cs2analyzer/
 tests/          synthetic-data tests (no .dem needed) + optional real-demo smoke tests
 ```
 
+## Callouts
+
+Demos only contain the map's built-in place names (like `Ruins` or `PalaceInterior`). The app shows the callouts Perfect World players use instead (遺跡, A 二樓), with the original name in small text, and a mini-map when you hover a place. To rename a place, create `%USERPROFILE%\.cs2analyzer\callouts.json`:
+
+```json
+{"de_ancient": {"House": "A 區房子"}, "de_mirage": {"Stairs": {"zh": "跳台", "en": "Stairs"}}}
+```
+
+`python scripts/unmapped_places.py` lists the place names in your history that have no callout yet.
+
 ## Versions and releases
 
 The app version is shown at the bottom of the sidebar and in **Settings**. Versions follow semantic versioning (MAJOR.MINOR.PATCH), and every change is listed in [CHANGELOG.md](CHANGELOG.md).
