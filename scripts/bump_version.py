@@ -35,7 +35,7 @@ def main(v: str):
         head = f"## [{v}] - {datetime.date.today().isoformat()}\n\n- \n\n"
         i = text.index("## [")
         cl.write_text(text[:i] + head + text[i:], encoding="utf-8")
-    print(f"version set to {v}; fill in CHANGELOG.md, rebuild the frontend, commit, then run scripts/make_release.py")
+    print(f"version set to {v}; fill in CHANGELOG.md, rebuild the frontend, commit and push, then push the tag v{v} to publish the release")
 
 
 if __name__ == "__main__":

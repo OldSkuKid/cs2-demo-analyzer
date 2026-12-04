@@ -156,11 +156,11 @@ To update, download the new zip from [Releases](https://github.com/OldSkuKid/cs2
 Making a release:
 
 ```bash
-python scripts/bump_version.py 1.4.0      # updates cs2analyzer/__init__.py, frontend/package.json, CHANGELOG.md
+python scripts/bump_version.py 1.4.0        # updates cs2analyzer/__init__.py, frontend/package.json, CHANGELOG.md
 # fill in CHANGELOG.md, then rebuild the UI:
 cd frontend && npx vite build && cd ..
-git commit -am "Release v1.4.0" && git tag v1.4.0 && git push --tags
-python scripts/make_release.py           # dist/cs2-demo-analyzer-v1.4.0.zip, attach it to the GitHub release
+git commit -am "Release v1.4.0" && git push
+git tag v1.4.0 && git push origin v1.4.0   # the Release workflow builds cs2-demo-analyzer-v1.4.0.zip and publishes the release
 ```
 
 ## Tests
