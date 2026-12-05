@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
+import { useEscape } from './ui'
 
 const GUIDE_GROUPS = [
   {
@@ -88,6 +89,7 @@ const GUIDE_GROUPS = [
 
 export default function FeatureGuide({ open, onClose }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh', nav = useNavigate()
+  useEscape(onClose, open)
   if (!open) return null
 
   return (

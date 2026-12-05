@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLang, useT } from '../i18n'
 import Replay from './Replay'
-import { fmt, mapName } from './ui'
+import { fmt, mapName, useEscape } from './ui'
 
 export default function MiniReplayModal({ clips = [], initialIdx = 0, focus, onClose }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
   const [idx, setIdx] = useState(initialIdx)
+  useEscape(onClose)
   if (!clips.length) return null
   const cl = clips[Math.max(0, Math.min(clips.length - 1, idx))]
   const lo = cl.t != null ? Math.max(-2, cl.t - 3.5) : 0

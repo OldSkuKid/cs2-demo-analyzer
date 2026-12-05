@@ -3,13 +3,14 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
-import { Spinner } from './ui'
+import { Spinner, useEscape } from './ui'
 
 export default function AICoachDrawer({ open, onClose, sid, maps, last, state }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
   const [dossier, setDossier] = useState('')
   const [copied, setCopied] = useState(false)
   const [q, setQ] = useState('')
+  useEscape(onClose, open)
   const [msgs, setMsgs] = useState([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)

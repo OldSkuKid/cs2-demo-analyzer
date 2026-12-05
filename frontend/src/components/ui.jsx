@@ -15,6 +15,15 @@ const WEAPONS = {
   knife: '刀', knife_t: '刀', taser: 'Zeus', world: '摔死 / 其他',
 }
 export const weaponName = (w) => WEAPONS[w] || w || '?'
+// close a drawer or modal with the Escape key
+export function useEscape(onClose, active = true) {
+  useEffect(() => {
+    if (!active || !onClose) return
+    const h = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [onClose, active])
+}
 export const mapName = (m) => (m || '').replace(/^de_|^cs_/, '')
 
 export function Badge({ r, sm }) {

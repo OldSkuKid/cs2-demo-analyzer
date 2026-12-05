@@ -130,7 +130,7 @@ Object.assign(ZH, {
 })
 Object.assign(ZH, { 'When & where you die': '何時何地陣亡', 'Mistakes': '失誤', 'Trend & maps': '趨勢與地圖', Economy: '經濟', movement: '身法' })
 Object.assign(ZH, { 'Starting side': '開局陣營', 'Freeze time': '凍結時間', 'When & where you die': '何時何地陣亡' })
-Object.assign(ZH, { 'Downloading…': '下載中…' })
+Object.assign(ZH, { 'Downloading…': '下載中…', 'Pre-Queue Cheat Sheet': '開排前小抄' })
 Object.assign(ZH, {
   'Map & side overview': '各地圖與陣營', 'Round win %': '回合勝率', 'Survival %': '存活率', 'Takes opening %': '參與首殺比例',
   Role: '角色', 'Post-plant spot': '下包後站位', 'Distance to bomb': '離包距離', 'Fights won': '對槍勝率', 'Typical fight distance': '常見對槍距離',
@@ -146,7 +146,7 @@ Object.assign(ZH, {
   Times: '次數', Lineup: '落點穩不穩', 'Same spot every time': '固定', 'Roughly the same': '大致固定 ±{m}m', Scattered: '分散 ±{m}m', 'Once only': '只丟過一次',
   lineup_note: '落點穩不穩：同一組道具每一顆，離它們平均落點有多遠。「固定」= 每次都丟在同一點，像背好的定點道具；「±3m」= 平均差 3 公尺；「分散」= 每次落點都不一樣，可能沒有固定丟法。',
   Smoke: '煙霧', Flash: '閃光', HE: '手雷', Molotov: '燃燒彈', 'No rounds on this side yet': '這個陣營還沒有回合資料',
-  Maps: '地圖優缺點', Habits: '對槍習慣', Playbook: '戰術習慣', Progress: '進步追蹤', 'Things to work on': '要改進的 3 件事', 'Went well': '做得好',
+  Maps: '地圖優缺點', Habits: '對槍習慣', Playbook: '戰術習慣', Progress: '進步追蹤', 'Things to work on': '要改進', 'Went well': '做得好',
   rotation_line: '下包前轉點 {n} 回合（{p}%），通常 {s} 秒離開原位，{d} 秒到位，回合勝率 {w}%',
   retake_line: '下包後回防 {n} 回合（{p}%），通常 {s} 秒開始回，{d} 秒到位，回合勝率 {w}%',
   progress_hint: '前 {a} 場 vs 最近 {b} 場', predict_hint: '前 30 秒在同一位置的機率，越高越容易被預判',
