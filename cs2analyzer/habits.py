@@ -268,8 +268,10 @@ def _fight_takeaways(me: pd.DataFrame, groups: dict) -> list[dict]:
 
 
 DEATH_KINDS = {
-    "duel": ("Lost a duel: you were shooting at the player who killed you",
-             "對槍輸了：你有對殺你的人開槍"),
+    "duel_miss": ("Lost a duel without a hit: you shot at your killer but missed every bullet",
+                  "對槍全部沒打中：你對殺你的人開槍，一發都沒中"),
+    "duel_hit": ("Lost a duel you had hit: you hit your killer but couldn't finish them",
+                 "打中了但打不死：你有打中殺你的人，但沒把他打死"),
     "other": ("Killed by a second enemy while you were shooting at someone else",
               "打別人時被另一個人打死：你在對別的敵人開槍"),
     "no_shot": ("Died without firing: the killer was in front of you",
@@ -286,9 +288,11 @@ def _death_kinds(db: DB, sid: str, ids: str) -> list[dict]:
     d = db.q(f"""
         WITH d AS (SELECT match_id, map, "round", t, steamid, killer_steamid, coalesce(tags, '') AS tags FROM deaths
                    WHERE match_id IN ({ids}) AND killer_steamid IS NOT NULL AND killer_steamid <> steamid),
-             b AS (SELECT match_id, "round", t, steamid, target FROM bursts WHERE match_id IN ({ids}))
+             b AS (SELECT match_id, "round", t, steamid, target, hits, shots FROM bursts WHERE match_id IN ({ids}))
         SELECT d.*,
                count(b.t) FILTER (WHERE b.target = d.killer_steamid) AS at_killer,
+               coalesce(sum(b.hits) FILTER (WHERE b.target = d.killer_steamid), 0) AS hits_killer,
+               coalesce(sum(b.shots) FILTER (WHERE b.target = d.killer_steamid), 0) AS shots_killer,
                count(b.t) AS any_shot
         FROM d LEFT JOIN b ON b.match_id = d.match_id AND b."round" = d."round" AND b.steamid = d.steamid
                           AND b.t BETWEEN d.t - 4 AND d.t + 0.5
@@ -299,16 +303,24 @@ def _death_kinds(db: DB, sid: str, ids: str) -> list[dict]:
     d["kind"] = "no_shot"
     d.loc[(d["any_shot"] == 0) & away, "kind"] = "blind_side"
     d.loc[d["any_shot"] > 0, "kind"] = "other"
-    d.loc[d["at_killer"] > 0, "kind"] = "duel"
+    d.loc[(d["at_killer"] > 0) & (d["hits_killer"] == 0), "kind"] = "duel_miss"
+    d.loc[(d["at_killer"] > 0) & (d["hits_killer"] > 0), "kind"] = "duel_hit"
     me, lob = d[d["steamid"] == sid], d[d["steamid"] != sid]
     if me.empty:
         return []
     out = []
     for k, (en, zh) in DEATH_KINDS.items():
         g = me[me["kind"] == k]
-        out.append({"key": k, "label": en, "label_zh": zh, "deaths": int(len(g)), "share": round(len(g) / len(me), 3),
-                    "lobby_share": round(float((lob["kind"] == k).mean()), 3) if len(lob) else None,
-                    "examples": _examples(g) if len(g) else []})
+        lg = lob[lob["kind"] == k]
+        row = {"key": k, "label": en, "label_zh": zh, "deaths": int(len(g)), "share": round(len(g) / len(me), 3),
+               "lobby_share": round(float((lob["kind"] == k).mean()), 3) if len(lob) else None,
+               "examples": _examples(g) if len(g) else []}
+        if k.startswith("duel") and len(g):
+            row["shots"] = round(float(g["shots_killer"].mean()), 1)
+            row["lobby_shots"] = round(float(lg["shots_killer"].mean()), 1) if len(lg) else None
+            row["hits"] = round(float(g["hits_killer"].mean()), 1)
+            row["lobby_hits"] = round(float(lg["hits_killer"].mean()), 1) if len(lg) else None
+        out.append(row)
     return out
 
 
