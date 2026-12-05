@@ -4,14 +4,16 @@ import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
 import SortTable from './SortTable'
-import { fmt, mapName, Spinner } from './ui'
+import { fmt, LazyDetails, mapName, Spinner } from './ui'
 
-export default function EconomyPanel({ sid, maps, last, tick }) {
+export default function EconomyPanel({ sid, maps, last, tick, openSection }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
-  const [e, setE] = useState(null)
+  const [e, setE] = useState(() => (sid ? api.economy.peek(sid, maps, last) : null))
   useEffect(() => {
     if (!sid) return
-    setE(null)
+    const cached = api.economy.peek(sid, maps, last)
+    if (cached) setE(cached)
+    else setE(null)
     api.economy(sid, maps, last).then(setE).catch(() => setE({ matches: 0 }))
   }, [sid, maps, last, tick])
   if (!e) return <Spinner />
@@ -105,6 +107,62 @@ export default function EconomyPanel({ sid, maps, last, tick }) {
             ]} />
         </div>
       </div>
+
+      <LazyDetails open={openSection === 'clutch'} style={{ marginTop: 14 }}
+        summary={<><Icon name="trophy-cup" color="#ffd43b" style={{ marginRight: 8 }} />{t('1vX Clutch & Retake Anatomy')}{e.clutch_anatomy?.attempts > 0 && <span className="muted" style={{ fontSize: '.78rem', marginLeft: 8 }}>{e.clutch_anatomy.won}/{e.clutch_anatomy.attempts} ({fmt(e.clutch_anatomy.win_pct)}%)</span>}</>}>
+        {!(e.clutch_anatomy?.attempts) ? (
+          <div className="muted" style={{ marginTop: 10, fontSize: '.84rem' }}>{t('No 1vX clutch attempts in these matches yet.')}</div>
+        ) : (
+          <div style={{ marginTop: 12, display: 'grid', gap: 14 }}>
+            <div className="grid g2">
+              <div>
+                <div className="muted" style={{ fontSize: '.76rem', fontWeight: 700, marginBottom: 6 }}>{t('By Opponents Remaining')}</div>
+                <table className="tb">
+                  <thead><tr><th>{t('Situation')}</th><th>W / Att</th><th>{t('Win %')}</th><th>{t('Lobby')}</th></tr></thead>
+                  <tbody>
+                    {(e.clutch_anatomy.by_vs || []).map((r) => (
+                      <tr key={r.key}>
+                        <td><b>{r.key}</b></td>
+                        <td>{r.won} / {r.attempts}</td>
+                        <td className={r.lobby_win_pct == null ? '' : r.win_pct >= r.lobby_win_pct ? 'good' : 'bad'}>{fmt(r.win_pct)}%</td>
+                        <td className="muted">{r.lobby_win_pct == null ? '–' : `${fmt(r.lobby_win_pct)}%`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div>
+                <div className="muted" style={{ fontSize: '.76rem', fontWeight: 700, marginBottom: 6 }}>{t('By Bomb Context (T Post-Plant vs CT Retake)')}</div>
+                <table className="tb">
+                  <thead><tr><th>{t('Context')}</th><th>W / Att</th><th>{t('Win %')}</th></tr></thead>
+                  <tbody>
+                    {(e.clutch_anatomy.by_context || []).map((r) => (
+                      <tr key={r.key}>
+                        <td>{zh ? r.label_zh : r.label}</td>
+                        <td>{r.won} / {r.attempts}</td>
+                        <td className={r.win_pct >= 25 ? 'good' : ''}>{fmt(r.win_pct)}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            {(e.clutch_anatomy.clips || []).length > 0 && (
+              <div>
+                <div className="muted" style={{ fontSize: '.76rem', fontWeight: 700, marginBottom: 6 }}>{t('Clutch Replay Clips')}</div>
+                <div className="row wrap" style={{ gap: 8 }}>
+                  {e.clutch_anatomy.clips.map((c, i) => (
+                    <Link key={i} to={`/match/${c.match_id}?round=${c.round}&t=${c.t}`} className="chip"
+                      style={{ borderColor: c.won ? 'var(--good)' : 'var(--bad)', color: c.won ? 'var(--good)' : 'var(--bad)' }}>
+                      {c.won ? '✓' : '✗'} 1v{c.vs} ({c.side}{c.post_plant ? ' PP' : ''}) · {mapName(c.map)} R{c.round}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </LazyDetails>
     </div>
   )
 }

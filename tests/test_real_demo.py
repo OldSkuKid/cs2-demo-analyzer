@@ -52,7 +52,9 @@ def test_real_demo_playbook(tmp_path):
     assert pb["rounds"] >= 10 and pb["typical"] and pb["slices"] and pb["utility"]
     assert 0 <= pb["predictability"] <= 100
     e = habits.engagements(db, sid)
-    assert e["distance"] and e["opening"]["rounds"] >= 20
+    n_rounds = int(db.q("SELECT COUNT(DISTINCT round) AS n FROM player_rounds")["n"][0])
+    # every round has an opening kill, so this follows the match length (short or cut-off matches included)
+    assert e["distance"] and 0.8 * n_rounds <= e["opening"]["rounds"] <= n_rounds
     from cs2analyzer.recurring import MIN_HITS, recurring_problems
     mids = list(db.q("SELECT match_id FROM matches")["match_id"])
     for s in db.q("SELECT DISTINCT steamid FROM player_rounds")["steamid"]:

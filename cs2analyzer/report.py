@@ -28,7 +28,7 @@ def find_player(players: pd.DataFrame, query: str | None):
     if len(hit) == 1:
         return hit.iloc[0]["steamid"]
     if len(hit) > 1:
-        raise ValueError(f"'{query}' matches several players: {', '.join(hit['name'])}")
+        raise ValueError(f"'{query}' matches several players: {', '.join(hit['name'].fillna('?').astype(str))}")
     return None
 
 
@@ -54,7 +54,7 @@ def analyze(data, player: str | None = None, cfg: dict | None = None, prepared=N
     roster = p.teams.drop_duplicates("steamid")[["steamid", "name"]]
     sid = find_player(roster, player) if player else None
     if player and sid is None:
-        raise ValueError(f"player '{player}' not found. Players: {', '.join(roster['name'])}")
+        raise ValueError(f"player '{player}' not found. Players: {', '.join(roster['name'].fillna('?').astype(str))}")
     summary, insights = None, []
     timelines = build_timelines(p, sid)
     if sid is not None:
@@ -91,7 +91,7 @@ def build_base_report(p, stats: pd.DataFrame | None = None, aim_cache=None, ut_d
                       impacts_df: pd.DataFrame | None = None) -> dict:
     """Build a player-agnostic cached report for instant first open of any match."""
     from .aim import all_players_summary
-    from .economy import player_match_wpa, round_impacts
+    from .economy import match_economy_timeline, player_match_wpa, round_impacts
     from .ratings import match_ratings
     from .utility import match_utility_summary
 
@@ -102,16 +102,23 @@ def build_base_report(p, stats: pd.DataFrame | None = None, aim_cache=None, ut_d
         m_rat = match_ratings(p, stats, impacts_df=impacts_df, ut_df=ut_df)
     except Exception:
         m_rat = {}
+    try:
+        econ = match_economy_timeline(p)
+    except Exception:
+        econ = {"rounds": [], "unused_util_by_sid": {}}
     timelines = build_timelines(p, focus=None)
     fc = [tl["first_contact"]["t"] for tl in timelines if tl["first_contact"]]
     fc_avg = round(float(np.mean(fc)), 1) if fc else None
 
+    u_map = econ.get("unused_util_by_sid") or {}
     scoreboard = stats.to_dict("records") if not stats.empty else []
     for row in scoreboard:
         sid = row["steamid"]
         row["wpa"] = wpa.get(sid, 0.0)
         if sid in m_rat:
             row.update(m_rat[sid])
+        if sid in u_map:
+            row["unused_util_avg"] = u_map[sid]["avg_on_death"]
 
     insights_by_sid = {}
     if not stats.empty:
@@ -149,6 +156,7 @@ def build_base_report(p, stats: pd.DataFrame | None = None, aim_cache=None, ut_d
         "insights_by_sid": insights_by_sid,
         "aim_by_sid": aim_by_sid,
         "utility_by_sid": utility_by_sid,
+        "economy_timeline": econ.get("rounds", []),
         "warnings": list(dict.fromkeys(p.data.warnings)),
         "data_notes": list(dict.fromkeys(getattr(p.data, "notes", []))),
     })
@@ -162,7 +170,7 @@ def materialize_report(base: dict, player: str | None = None) -> dict:
     roster = pd.DataFrame([{"steamid": r["steamid"], "name": r["name"]} for r in sb]) if sb else pd.DataFrame(columns=["steamid", "name"])
     sid = find_player(roster, player) if player else None
     if player and sid is None:
-        raise ValueError(f"player '{player}' not found. Players: {', '.join(roster['name'])}")
+        raise ValueError(f"player '{player}' not found. Players: {', '.join(roster['name'].fillna('?').astype(str))}")
 
     map_name = base.get("map")
     summary = None
@@ -216,6 +224,7 @@ def materialize_report(base: dict, player: str | None = None) -> dict:
         "start_side": base.get("start_side") or {},
         "aim": (base.get("aim_by_sid") or {}).get(sid) if sid else None,
         "utility": (base.get("utility_by_sid") or {}).get(sid) if sid else None,
+        "economy_timeline": base.get("economy_timeline") or [],
         "warnings": base.get("warnings") or [],
         "data_notes": base.get("data_notes") or [],
     }

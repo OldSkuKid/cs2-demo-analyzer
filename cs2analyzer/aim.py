@@ -509,6 +509,49 @@ def _summary(bullets: pd.DataFrame, bursts: pd.DataFrame, footsteps: int = 0, ju
     if "first_err_deg" in bursts:
         fe = bursts["first_err_deg"].dropna()
         out["first_err_deg_median"] = round(float(fe.median()), 1) if len(fe) else None
+    # per-weapon spray recoil drift (bullets 1..10)
+    recoil_weapons = ("ak47", "m4a1", "m4a1_silencer", "galilar", "famas", "aug", "sg556", "mp9", "mac10", "mp7")
+    drift_list = []
+    for wp in recoil_weapons:
+        wg = pl[pl["weapon"] == wp] if "weapon" in pl.columns else pl.iloc[0:0]
+        if len(wg) < 15 or int((wg["idx"] >= 3).sum()) < 5:
+            continue
+        pts = []
+        for idx_n in range(1, 11):
+            sub_b = wg[wg["idx"] == idx_n]
+            if len(sub_b) < 2:
+                continue
+            pts.append({
+                "idx": idx_n,
+                "h_off": round(float(sub_b["h_off"].median()), 1),
+                "v_off": round(float(sub_b["v_off"].median()), 1),
+                "hit_pct": round(100.0 * float(sub_b["hit"].astype(bool).mean()), 1),
+                "count": int(len(sub_b)),
+            })
+        mid_b = wg[wg["idx"].between(4, 8)]
+        msg_en = msg_zh = None
+        if len(mid_b) >= 4:
+            vh = float(mid_b["v_off"].median())
+            hh = float(mid_b["h_off"].median())
+            if vh < 44:
+                msg_en = f"Bullets 4–8 pull down a bit too low (median height {vh:.0f} vs 52–60 upper chest/head)."
+                msg_zh = f"第 4–8 發壓槍稍微偏低（中位數高度 {vh:.0f}，理想胸口以上約 52–60）。"
+            elif vh > 67:
+                msg_en = f"Bullets 4–8 climb slightly over the head ({vh:.0f}); pull down slightly more mid-spray."
+                msg_zh = f"第 4–8 發控槍稍高過頭線（高度 {vh:.0f}），掃射中段需要多往下壓。"
+            elif abs(hh) >= 7:
+                dir_en = "right" if hh > 0 else "left"
+                dir_zh = "右" if hh > 0 else "左"
+                msg_en = f"Good vertical height; bullets 4–8 drift {abs(hh):.1f}u {dir_en}."
+                msg_zh = f"垂直壓槍穩，但第 4–8 發橫向偏{dir_zh}約 {abs(hh):.1f} 單位。"
+            else:
+                msg_en = f"Clean spray control on bullets 4–8 (height {vh:.0f}, drift {hh:+.1f}u)."
+                msg_zh = f"第 4–8 發控槍相當集中（高度 {vh:.0f}、橫移 {hh:+.1f}）。"
+        drift_list.append({
+            "weapon": wp, "bullets": int(len(wg)), "points": pts,
+            "summary_en": msg_en, "summary_zh": msg_zh,
+        })
+    out["recoil_drift"] = drift_list[:4]
     if lobby:
         out["lobby"] = lobby
     return out

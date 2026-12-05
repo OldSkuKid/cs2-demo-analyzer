@@ -8,10 +8,14 @@ import { useT } from '../i18n'
 
 export default function Players({ tick }) {
   const t = useT(), nav = useNavigate()
-  const [rows, setRows] = useState(null)
+  const [rows, setRows] = useState(() => api.players.peek())
   const [q, setQ] = useState('')
   const load = () => api.players().then(setRows)
-  useEffect(() => { load() }, [tick])
+  useEffect(() => {
+    const cached = api.players.peek()
+    if (cached) setRows(cached)
+    load()
+  }, [tick])
   if (!rows) return <Spinner />
   const f = rows.filter((r) => !q || (r.name || '').toLowerCase().includes(q.toLowerCase()) || r.steamid.includes(q))
   const toggle = (r, e) => { e.stopPropagation(); api.track(r.steamid, !r.tracked, r.note).then(load) }

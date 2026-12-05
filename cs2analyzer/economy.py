@@ -1,10 +1,22 @@
 """Economy matchup analysis and Win Probability Added (WPA) round-impact model."""
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
 from .analysis import OTHER, Prepared, buy_types
 from .history import DB, player_history
+
+UTIL_COST = {"S": 300, "F": 200, "H": 300, "M": 500, "D": 50}
+_UTIL_RE = re.compile(r"([SFHMD])(\d*)")
+
+
+def _util_val(code) -> int:
+    if not code:
+        return 0
+    return sum(UTIL_COST.get(m.group(1), 0) * (int(m.group(2)) if m.group(2) else 1)
+               for m in _UTIL_RE.finditer(str(code)))
 
 # P(T wins round) indexed by (t_alive, ct_alive, planted)
 _PRE = {
@@ -121,6 +133,70 @@ def player_match_wpa(impacts_df: pd.DataFrame, teams_df: pd.DataFrame) -> dict[s
     neg = impacts_df.groupby("victim_steamid")["delta_pct"].sum().to_dict()
     return {sid: round((float(pos.get(sid, 0.0)) - float(neg.get(sid, 0.0))) / max(1, int(n)), 1)
             for sid, n in rnds.items()}
+
+
+def match_economy_timeline(p: Prepared) -> dict:
+    """Per-round T/CT equipment value & cash curve plus unused utility left unthrown on death."""
+    fr = p.data.get_frames() if hasattr(p.data, "get_frames") else None
+    buys = buy_types(p)
+    sides = {(int(r), s): sd for r, s, sd in zip(p.teams["round"], p.teams["steamid"], p.teams["side"])} if len(p.teams) else {}
+    tr = p.data.tickrate
+
+    rounds_out = []
+    if fr is not None and not fr.empty and not p.rounds.empty and "current_equip_value" in fr.columns:
+        has_bal = "balance" in fr.columns
+        for _, r in p.rounds.iterrows():
+            rn = int(r["round"])
+            target = int(r["freeze_end_tick"] + 2.5 * tr)
+            sub = fr[(fr["tick"] >= target - 16) & (fr["tick"] <= target + 48)].drop_duplicates("steamid")
+            eq_t = eq_ct = bal_t = bal_ct = 0
+            for fr_row in sub.itertuples(index=False):
+                sd = sides.get((rn, fr_row.steamid))
+                ev = int(getattr(fr_row, "current_equip_value", 0) or 0)
+                bv = int(getattr(fr_row, "balance", 0) or 0) if has_bal else 0
+                if sd == "T":
+                    eq_t += ev; bal_t += bv
+                elif sd == "CT":
+                    eq_ct += ev; bal_ct += bv
+            tb = buys.get((rn, "T"))
+            cb = buys.get((rn, "CT"))
+            w = r["winner"]
+            rounds_out.append({
+                "round": rn,
+                "t_equip": eq_t, "ct_equip": eq_ct,
+                "t_cash": bal_t, "ct_cash": bal_ct,
+                "t_buy": tb, "ct_buy": cb,
+                "winner": w,
+                "bad_force_t": bool(tb == "force" and cb == "full" and w != "T"),
+                "bad_force_ct": bool(cb == "force" and tb == "full" and w != "CT"),
+            })
+
+    # Unused utility remaining at death
+    unused_by_sid: dict[str, dict] = {}
+    if fr is not None and not fr.empty and "util" in fr.columns and len(p.deaths):
+        f_util = fr[fr["is_alive"].astype(bool)][["tick", "steamid", "util"]].sort_values("tick")
+        by_sid = {s_: (g_["tick"].to_numpy(dtype="int64"), g_["util"].to_numpy())
+                  for s_, g_ in f_util.groupby("steamid", sort=False)}
+        d_ek = p.deaths[p.deaths["enemy_kill"] & ~p.deaths["after_end"]]
+        acc: dict[str, list[int]] = {}
+        for d in d_ek.itertuples(index=False):
+            sid = d.user_steamid
+            pf = by_sid.get(sid)
+            if pf is None or not len(pf[0]):
+                continue
+            i = int(pf[0].searchsorted(int(d.tick), side="right")) - 1
+            if i >= 0 and int(d.tick) - int(pf[0][i]) <= 64:
+                val = _util_val(pf[1][i])
+                acc.setdefault(sid, []).append(val)
+        for sid, vals in acc.items():
+            dw = sum(1 for v in vals if v > 0)
+            unused_by_sid[sid] = {
+                "total_val": int(sum(vals)),
+                "avg_on_death": round(sum(vals) / len(vals)),
+                "deaths_with_util": dw,
+                "deaths": len(vals),
+            }
+    return {"rounds": rounds_out, "unused_util_by_sid": unused_by_sid}
 
 
 def economy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: int | None = None) -> dict:
@@ -256,6 +332,50 @@ def economy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
                           "en": f"Strong force-buy threat: {frc['win_pct']:.0f}% round wins vs full-bought enemies (lobby {frc['lobby_win_pct']:.0f}%).",
                           "zh": f"強起局表現出色：強起打長槍勝率 {frc['win_pct']:.0f}%（全場 {frc['lobby_win_pct']:.0f}%）。"})
 
+    # Clutch anatomy (1v1 / 1v2 / 1v3+ & post-plant vs retake)
+    cl_df = db.q(f'SELECT match_id, map, "round", steamid, side, vs, t, won, post_plant FROM clutches WHERE match_id IN ({ids})')
+    clutch_anatomy = {"attempts": 0, "won": 0, "by_vs": [], "by_context": [], "clips": []}
+    if len(cl_df):
+        me_cl = cl_df[cl_df["steamid"] == steamid].copy()
+        lob_cl = cl_df[cl_df["steamid"] != steamid].copy()
+        if len(me_cl):
+            me_cl["won_b"] = me_cl["won"].fillna(False).astype(bool)
+            me_cl["pp_b"] = me_cl["post_plant"].fillna(False).astype(bool)
+            if len(lob_cl):
+                lob_cl["won_b"] = lob_cl["won"].fillna(False).astype(bool)
+            by_vs = []
+            for label, pred in (("1v1", lambda s: s == 1), ("1v2", lambda s: s == 2), ("1v3+", lambda s: s >= 3)):
+                sub = me_cl[pred(me_cl["vs"])]
+                lsub = lob_cl[pred(lob_cl["vs"])] if len(lob_cl) else lob_cl
+                if len(sub):
+                    by_vs.append({
+                        "key": label, "attempts": int(len(sub)), "won": int(sub["won_b"].sum()),
+                        "win_pct": round(100.0 * float(sub["won_b"].mean()), 1),
+                        "lobby_win_pct": round(100.0 * float(lsub["won_b"].mean()), 1) if len(lsub) else None,
+                    })
+            by_ctx = []
+            for key, en, zh, msk in (
+                ("t_pp", "T post-plant", "T 方下包後守包", (me_cl["side"] == "T") & me_cl["pp_b"]),
+                ("ct_retake", "CT retake", "CT 殘局回防", (me_cl["side"] == "CT") & me_cl["pp_b"]),
+                ("pre_plant", "Pre-plant / neutral", "下包前殘局", ~me_cl["pp_b"]),
+            ):
+                sub = me_cl[msk]
+                if len(sub):
+                    by_ctx.append({
+                        "key": key, "label": en, "label_zh": zh, "attempts": int(len(sub)),
+                        "won": int(sub["won_b"].sum()), "win_pct": round(100.0 * float(sub["won_b"].mean()), 1),
+                    })
+            clips_df = me_cl.sort_values(["won_b", "vs"], ascending=[False, False]).head(6)
+            clips = [{
+                "match_id": r.match_id, "map": r.map, "round": int(r.round), "t": round(float(r.t), 1),
+                "side": r.side, "vs": int(r.vs), "won": bool(r.won_b), "post_plant": bool(r.pp_b),
+            } for r in clips_df.itertuples(index=False)]
+            clutch_anatomy = {
+                "attempts": int(len(me_cl)), "won": int(me_cl["won_b"].sum()),
+                "win_pct": round(100.0 * float(me_cl["won_b"].mean()), 1),
+                "by_vs": by_vs, "by_context": by_ctx, "clips": clips,
+            }
+
     return {
         "matches": len(mids),
         "rounds": rounds_me,
@@ -264,5 +384,6 @@ def economy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
         "matchups": matchups,
         "top_plays": top_plays,
         "worst_deaths": worst_deaths,
+        "clutch_anatomy": clutch_anatomy,
         "takeaways": takeaways,
     }

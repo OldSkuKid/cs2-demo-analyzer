@@ -64,6 +64,12 @@ def utility_throws(p) -> pd.DataFrame:
     from .rounds import assign_rounds
     tr = p.data.tickrate
     grid = getattr(p.data, "place_grid", None) or {}
+    fr = p.data.get_frames() if hasattr(p.data, "get_frames") else None
+    fr_by = {}
+    if fr is not None and not fr.empty:
+        f_live = fr[fr["is_alive"].astype(bool)][["tick", "steamid", "X", "Y"]].sort_values("tick")
+        for s_, g_ in f_live.groupby("steamid", sort=False):
+            fr_by[s_] = (g_["tick"].to_numpy(dtype="int64"), g_["X"].to_numpy(dtype=float), g_["Y"].to_numpy(dtype=float))
     rows = []
     thr = p.utility[~p.utility["after_end"]] if len(p.utility) else p.utility
     fires = assign_rounds(p.data.event("weapon_fire"), p.rounds, tr)
@@ -86,14 +92,23 @@ def utility_throws(p) -> pd.DataFrame:
                 fm = fires[(fires["user_steamid"] == sid) & (fires["tick"] == throw_tick)]
                 if len(fm):
                     tp = fm["user_last_place_name"].iloc[0]
+            tx = ty = None
+            pf = fr_by.get(sid)
+            if pf is not None and len(pf[0]):
+                i = int(np.searchsorted(pf[0], throw_tick))
+                cands = [j for j in (i - 1, i) if 0 <= j < len(pf[0]) and abs(int(pf[0][j]) - throw_tick) <= 64]
+                if cands:
+                    best_j = min(cands, key=lambda j: abs(int(pf[0][j]) - throw_tick))
+                    tx = round(float(pf[1][best_j]), 0)
+                    ty = round(float(pf[2][best_j]), 0)
             ent = g.get("entityid")
             rows.append({"round": int(g["round"]), "steamid": sid, "type": typ, "t": round(throw_t, 1),
-                         "land_t": round(float(g["t"]), 1), "throw_place": tp,
+                         "land_t": round(float(g["t"]), 1), "throw_place": tp, "throw_x": tx, "throw_y": ty,
                          "x": round(float(g["x"]), 0), "y": round(float(g["y"]), 0), "place": place_at(grid, g["x"], g["y"]),
                          "tick": int(g["tick"]), "throw_tick": throw_tick,
                          "entityid": None if ent is None or pd.isna(ent) else int(ent)})
-    u = pd.DataFrame(rows, columns=["round", "steamid", "type", "t", "land_t", "throw_place", "x", "y", "place",
-                                    "tick", "throw_tick", "entityid"])
+    u = pd.DataFrame(rows, columns=["round", "steamid", "type", "t", "land_t", "throw_place", "throw_x", "throw_y",
+                                    "x", "y", "place", "tick", "throw_tick", "entityid"])
     side = {(int(r), s): sd for r, s, sd in zip(p.teams["round"], p.teams["steamid"], p.teams["side"])}
     u["side"] = [side.get((r, s)) for r, s in zip(u["round"], u["steamid"])]
     return u

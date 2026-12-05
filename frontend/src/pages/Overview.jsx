@@ -80,8 +80,8 @@ export default function Overview({ state, tick }) {
   const sid = sidParam || state?.me
   const [maps, setMaps] = useState([])
   const [last, setLast] = useState(0)
-  const [ov, setOv] = useState(null)
-  const [rat, setRat] = useState(null)
+  const [ov, setOv] = useState(() => (sid ? api.overview.peek(sid, '', null) : null))
+  const [rat, setRat] = useState(() => (sid ? api.ratings.peek(sid, '', null) : null))
   const [deathMap, setDeathMap] = useState(null)
   const [side, setSide] = useState('Both')
   const [err, setErr] = useState(null)
@@ -91,30 +91,43 @@ export default function Overview({ state, tick }) {
   const subList = SUBS[view] || []
   const sub = subList.some(([k]) => k === sp.get('sub')) ? sp.get('sub') : (subList[0]?.[0] || '')
   const mapParam = sp.get('map') || null
+  const openSection = sp.get('open') || null
 
-  const setView = (v, s) => {
+  const setView = (v, s, o) => {
     const next = { view: v }
     const defSub = s || SUBS[v]?.[0]?.[0]
     if (defSub) next.sub = defSub
+    if (o) next.open = o
     setSp(next, { replace: true })
   }
 
   useEffect(() => {
     if (!sid) return
     setErr(null)
-    api.overview(sid, maps.join(','), last || null).then((o) => {
+    const mStr = maps.join(',')
+    const lVal = last || null
+    const cachedOv = api.overview.peek(sid, mStr, lVal)
+    const cachedRat = api.ratings.peek(sid, mStr, lVal)
+    if (cachedOv) setOv(cachedOv)
+    else setOv(null)
+    if (cachedRat) setRat(cachedRat)
+    api.overview(sid, mStr, lVal).then((o) => {
       setOv(o)
       if (deathMap && !o.maps?.includes(deathMap)) setDeathMap(null)
     }).catch((e) => setErr(String(e)))
-    api.ratings(sid, maps.join(','), last || null).then(setRat).catch(() => setRat(null))
+    api.ratings(sid, mStr, lVal).then(setRat).catch(() => setRat(null))
   }, [sid, maps.join(','), last, tick])
 
   const needHabits = (view === 'rating' && sub === 'prog') || (view === 'mech' && sub === 'fights') || (view === 'tactics' && sub === 'maps')
-  const [habits, setHabits] = useState(null)
+  const [habits, setHabits] = useState(() => (sid && needHabits ? api.habits.peek(sid, maps.join(','), last || null) : null))
   useEffect(() => {
     if (!sid || !needHabits) return
-    setHabits(null)
-    api.habits(sid, maps.join(','), last || null).then(setHabits).catch(() => setHabits({ maps: [] }))
+    const mStr = maps.join(',')
+    const lVal = last || null
+    const cached = api.habits.peek(sid, mStr, lVal)
+    if (cached) setHabits(cached)
+    else setHabits(null)
+    api.habits(sid, mStr, lVal).then(setHabits).catch(() => setHabits({ maps: [] }))
   }, [sid, maps.join(','), last, tick, needHabits])
 
   const pts = useMemo(() => (ov?.death_points || []).filter((d) => d.map === deathMap && (side === 'Both' || d.side === side))
@@ -189,11 +202,11 @@ export default function Overview({ state, tick }) {
       <Suspense fallback={<Spinner />}>
         {view === 'coach' && (
           <CoachHub sid={sid} maps={maps.join(',')} last={last || null} tick={tick}
-            onNavigate={(v, s) => setView(v, s)} onOpenAI={() => setAiOpen(true)} />
+            onNavigate={(v, s) => setView(v, s)} onOpenAI={() => setAiOpen(true)} ov={ov} rat={rat} />
         )}
 
-        {view === 'rating' && sub === 'ratings' && <RatingsPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} prefetched={rat} />}
-        {view === 'rating' && sub === 'eco' && <EconomyPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
+        {view === 'rating' && sub === 'ratings' && <RatingsPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} prefetched={rat} ov={ov} />}
+        {view === 'rating' && sub === 'eco' && <EconomyPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} openSection={openSection} />}
         {view === 'rating' && sub === 'prog' && (
           <div style={{ display: 'grid', gap: 18 }}>
             <ProgressPanel h={habits} />
@@ -201,7 +214,7 @@ export default function Overview({ state, tick }) {
           </div>
         )}
 
-        {view === 'mech' && sub === 'aim' && <AimPanel aim={ov.aim} overall />}
+        {view === 'mech' && sub === 'aim' && <AimPanel aim={ov.aim} overall openSection={openSection} />}
         {view === 'mech' && sub === 'fights' && <EngagePanel h={habits} />}
         {view === 'mech' && sub === 'die' && <>
           <div className="card">
@@ -282,7 +295,7 @@ export default function Overview({ state, tick }) {
         </>}
 
         {view === 'tactics' && sub === 'cheat' && <CheatSheetPanel sid={sid} maps={ov.maps} initialMap={mapParam} last={last || null} tick={tick} />}
-        {view === 'tactics' && sub === 'util' && <UtilityPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
+        {view === 'tactics' && sub === 'util' && <UtilityPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} openSection={openSection} />}
         {view === 'tactics' && sub === 'maps' && <MapsPanel h={habits} />}
         {view === 'tactics' && sub === 'play' && <PlaybookPanel sid={sid} maps={maps.length ? maps : ov.maps} last={last || null} tick={tick} />}
 

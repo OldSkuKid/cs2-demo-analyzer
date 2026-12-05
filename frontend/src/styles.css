@@ -197,3 +197,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; }
 .drawer { width: min(460px, 94vw); height: 100vh; background: var(--panel); border-left: 1px solid var(--line); padding: 18px; display: flex; flex-direction: column; overflow: auto; }
 .dossier-pre { margin: 8px 0 0; padding: 10px; border-radius: 10px; background: var(--bg); font-size: .72rem; max-height: 220px; overflow: auto; white-space: pre-wrap; color: #cfd5e1; }
 @media (max-width: 960px) { .pillars { grid-template-columns: repeat(2, 1fr); } }
+
+/* v1.8 feature guide & digest toast */
+.guide-btn { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.04); color: var(--accent2); font-weight: 800; font-size: .92rem; display: grid; place-items: center; }
+.guide-btn:hover { border-color: var(--accent); background: rgba(255,138,61,.12); }
+.guide-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); transition: border-color .15s, background .15s; }
+.guide-item:hover { border-color: var(--accent); background: rgba(255,138,61,.08); }
+.digest-toast { position: fixed; right: 20px; bottom: 20px; z-index: 85; width: min(350px, 90vw); background: var(--panel); border: 1px solid #33405a; border-left: 4px solid var(--accent); border-radius: 14px; padding: 12px 14px; box-shadow: 0 18px 44px rgba(0,0,0,.6); }

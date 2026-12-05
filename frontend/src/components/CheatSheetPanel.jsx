@@ -7,7 +7,7 @@ import { Badge, mapName, Spinner } from './ui'
 export default function CheatSheetPanel({ sid, maps, initialMap, last, tick }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
   const [map, setMap] = useState(initialMap || maps?.[0] || '')
-  const [cs, setCs] = useState(null)
+  const [cs, setCs] = useState(() => (sid && (initialMap || maps?.[0]) ? api.cheatSheet.peek(sid, initialMap || maps[0], last) : null))
   const [copied, setCopied] = useState(false)
 
   useEffect(() => {
@@ -17,7 +17,9 @@ export default function CheatSheetPanel({ sid, maps, initialMap, last, tick }) {
 
   useEffect(() => {
     if (!sid || !map) return
-    setCs(null)
+    const cached = api.cheatSheet.peek(sid, map, last)
+    if (cached) setCs(cached)
+    else setCs(null)
     api.cheatSheet(sid, map, last).then(setCs).catch(() => setCs({ matches: 0 }))
   }, [sid, map, last, tick])
 

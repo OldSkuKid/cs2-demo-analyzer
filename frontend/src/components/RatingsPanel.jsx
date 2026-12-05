@@ -14,24 +14,61 @@ const SUB_LABELS = [
   ['round_swing', 'Round Swing', '回合勝率貢獻'],
 ]
 
-export default function RatingsPanel({ sid, maps, last, tick, prefetched }) {
+export default function RatingsPanel({ sid, maps, last, tick, prefetched, ov }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
-  const [r, setR] = useState(prefetched || null)
+  const [r, setR] = useState(() => prefetched || (sid ? api.ratings.peek(sid, maps, last) : null))
+  const [cmp, setCmp] = useState('lobby')
+  const [players, setPlayers] = useState(() => api.players.peek()?.filter((p) => p.steamid !== sid).slice(0, 20) || [])
+  const [friendRat, setFriendRat] = useState(null)
+
+  const loadPlayers = () => {
+    if (players.length) return
+    api.players().then((ps) => setPlayers((ps || []).filter((p) => p.steamid !== sid).slice(0, 20))).catch(() => {})
+  }
+
+  useEffect(() => {
+    setPlayers(api.players.peek()?.filter((p) => p.steamid !== sid).slice(0, 20) || [])
+  }, [sid])
+
   useEffect(() => {
     if (prefetched) { setR(prefetched); return }
     if (!sid) return
-    setR(null)
+    const cached = api.ratings.peek(sid, maps, last)
+    if (cached) setR(cached)
+    else setR(null)
     api.ratings(sid, maps, last).then(setR).catch(() => setR({ matches: 0 }))
   }, [sid, maps, last, tick, prefetched])
+
+  useEffect(() => {
+    if (!cmp.startsWith('player:')) { setFriendRat(null); return }
+    const fsid = cmp.slice(7)
+    const cached = api.ratings.peek(fsid, maps, last)
+    if (cached) setFriendRat(cached)
+    api.ratings(fsid, maps, last).then(setFriendRat).catch(() => setFriendRat(null))
+  }, [cmp, maps, last, tick])
 
   if (!r) return <Spinner />
   if (!r.matches) return <div className="card muted">{t('No matches yet')}</div>
 
-  const radarData = (r.pillars || []).map((p) => ({
-    subject: zh ? p.label_zh : p.label,
-    you: p.you,
-    lobby: p.lobby,
-  }))
+  const bm = r.benchmarks || {}
+  const fMap = Object.fromEntries((friendRat?.pillars || []).map((p) => [p.key, p.you]))
+  let cmpLabel = t('Lobby')
+  if (bm[cmp]) cmpLabel = zh ? bm[cmp].label_zh : bm[cmp].label
+  else if (cmp.startsWith('player:')) {
+    const fObj = players.find((p) => `player:${p.steamid}` === cmp)
+    cmpLabel = fObj ? fObj.name : t('Friend')
+  }
+
+  const radarData = (r.pillars || []).map((p) => {
+    let targetVal = p.lobby
+    if (bm[cmp]?.scores?.[p.key] != null) targetVal = bm[cmp].scores[p.key]
+    else if (cmp.startsWith('player:') && fMap[p.key] != null) targetVal = fMap[p.key]
+    return {
+      subject: zh ? p.label_zh : p.label,
+      you: p.you,
+      lobby: targetVal,
+    }
+  })
   const sub = r.subratings_3 || {}
   const arch = r.archetype || {}
   const lcol = (r.leetify ?? 0) >= 0 ? 'var(--good)' : 'var(--bad)'
@@ -81,6 +118,11 @@ export default function RatingsPanel({ sid, maps, last, tick, prefetched }) {
             </div>
             <div className="row wrap" style={{ gap: 6 }}>
               {(arch.tags || []).map((tg) => <span key={tg} className="chip">{tg}</span>)}
+              {ov && (
+                <button className="btn small" onClick={() => import('./PlayerCardExport').then((m) => m.downloadPlayerCard(ov, r, lang))}>
+                  <Icon name="trophy-cup" size={14} color="var(--accent)" />{t('Save Card PNG')}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -88,7 +130,19 @@ export default function RatingsPanel({ sid, maps, last, tick, prefetched }) {
 
       <div className="grid g2">
         <div className="card">
-          <h3><Icon name="radar-sweep" color="var(--accent)" />{t('5-Pillar Skill Radar')}<span className="hint">0–100</span></h3>
+          <h3><Icon name="radar-sweep" color="var(--accent)" />{t('5-Pillar Skill Radar')}
+            <span className="hint">
+              <select value={cmp} onFocus={loadPlayers} onMouseEnter={loadPlayers} onChange={(e) => setCmp(e.target.value)} style={{ fontSize: '.78rem', padding: '3px 8px' }}>
+                <option value="lobby">{t('vs Lobby average')}</option>
+                {Object.entries(bm).map(([k, v]) => (
+                  <option key={k} value={k}>vs {zh ? v.label_zh : v.label}</option>
+                ))}
+                {players.map((p) => (
+                  <option key={p.steamid} value={`player:${p.steamid}`}>vs {p.name} ({p.matches})</option>
+                ))}
+              </select>
+            </span>
+          </h3>
           <div style={{ width: '100%', height: 290 }}>
             <ResponsiveContainer>
               <RadarChart data={radarData}>
@@ -96,7 +150,7 @@ export default function RatingsPanel({ sid, maps, last, tick, prefetched }) {
                 <PolarAngleAxis dataKey="subject" tick={{ fill: '#cfd5e1', fontSize: 12 }} />
                 <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fill: '#6c7a96', fontSize: 10 }} />
                 <Radar name={t('You')} dataKey="you" stroke="#ff8a3d" fill="#ff8a3d" fillOpacity={0.32} />
-                <Radar name={t('Lobby')} dataKey="lobby" stroke="#5c9ded" fill="#5c9ded" fillOpacity={0.14} />
+                <Radar name={cmpLabel} dataKey="lobby" stroke="#5c9ded" fill="#5c9ded" fillOpacity={0.14} />
                 <Tooltip contentStyle={{ background: '#0d1320', border: '1px solid #33405a', borderRadius: 10 }} />
                 <Legend />
               </RadarChart>

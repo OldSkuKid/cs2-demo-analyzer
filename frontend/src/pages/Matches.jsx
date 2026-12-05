@@ -8,15 +8,20 @@ import { useT } from '../i18n'
 
 export default function Matches({ state, tick }) {
   const t = useT(), nav = useNavigate()
-  const [rows, setRows] = useState(null)
+  const me = state?.me
+  const [rows, setRows] = useState(() => api.matches.peek(me || null))
   const [mine, setMine] = useState(true)
   const [map, setMap] = useState('')
   const [res, setRes] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [view, setView] = useState('table')
-  const me = state?.me
-  useEffect(() => { api.matches(mine && me ? me : null).then(setRows).catch(() => setRows([])) }, [mine, me, tick])
+  useEffect(() => {
+    const arg = mine && me ? me : null
+    const cached = api.matches.peek(arg)
+    if (cached) setRows(cached)
+    api.matches(arg).then(setRows).catch(() => setRows([]))
+  }, [mine, me, tick])
   const maps = useMemo(() => [...new Set((rows || []).map((r) => r.map))].sort(), [rows])
   const f = useMemo(() => (rows || []).filter((m) => (!map || m.map === map) && (!res || m.match_result === res)
     && (!from || m.played_at.slice(0, 10) >= from) && (!to || m.played_at.slice(0, 10) <= to))

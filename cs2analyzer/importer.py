@@ -13,8 +13,18 @@ from .library import list_demos, load_cached
 def _parse_worker(path: str) -> str:
     """Runs in a separate process: parse + write the cache files. Returns the path."""
     from .loader import load_demo
-    load_cached(path, load_demo)
+    try:
+        load_cached(path, load_demo)
+    except BaseException as e:      # parser errors (Rust panics) can't be sent back to the main process as they are
+        raise RuntimeError(f"{type(e).__name__}: {e}") from None
     return path
+
+
+class NoRounds(ValueError):
+    """The demo parsed but has no played round (warmup only, or cut off in the first round)."""
+
+
+MIN_ROUNDS = 3         # fewer played rounds than this is not a match worth keeping
 
 
 SETTLE_S = 90          # a file changed this recently may still be downloading: wait, then retry
@@ -24,6 +34,10 @@ RETRY_S = 60
 def friendly_error(e: Exception) -> str:
     """Short reason shown in the app (translated in the UI)."""
     msg = str(e)
+    if isinstance(e, NoRounds) or "no complete rounds" in msg:
+        return f"norounds: {msg}"
+    if any(k in msg for k in ("does not contain a .dem", "PanicException", "DemoParser", "UnknownDemoCmd", "DemoHeader")):
+        return f"notdemo: {msg}"
     if "incomplete" in msg or "not a zip" in msg.lower():
         return f"incomplete: {msg}"
     if isinstance(e, PermissionError) or "being used by another process" in msg:
@@ -82,8 +96,15 @@ class Importer:
 
     def _store(self, path):
         from .loader import load_demo
-        data = load_cached(path, load_demo)
-        history.save_match(self.db, path, data)
+        try:
+            data = load_cached(path, load_demo)
+        except BaseException as e:
+            raise RuntimeError(f"{type(e).__name__}: {e}") from None
+        from .analysis import prepare
+        p = prepare(data)
+        if len(p.rounds) < MIN_ROUNDS:
+            raise NoRounds(f"{os.path.basename(path)} has no complete rounds (warmup only or cut off too early)")
+        history.save_match(self.db, path, data, prepared=p)
 
     def _run(self, todo, workers):
         n = workers or max(1, min(3, (os.cpu_count() or 2) - 1))

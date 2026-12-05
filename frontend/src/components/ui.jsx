@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import Icon from './Icon'
 
 export const ratingColor = (r) => r == null ? '#5b6577' : r >= 1.3 ? '#51cf66' : r >= 1.1 ? '#94d82d' : r >= 0.95 ? '#ffd43b' : r >= 0.8 ? '#ff922b' : '#ff6b6b'
@@ -10,9 +11,19 @@ const WEAPONS = {
   deagle: 'Desert Eagle (沙鷹)', revolver: 'R8', tec9: 'Tec-9', fiveseven: 'Five-SeveN', p250: 'P250', cz75a: 'CZ75', elite: 'Dual Berettas',
   mp9: 'MP9', mac10: 'MAC-10', mp7: 'MP7', mp5sd: 'MP5-SD', ump45: 'UMP-45', p90: 'P90', bizon: 'PP-Bizon', nova: 'Nova',
   xm1014: 'XM1014', mag7: 'MAG-7', sawedoff: 'Sawed-Off', negev: 'Negev', m249: 'M249', hegrenade: 'HE', inferno: '燃燒彈',
-  molotov: '燃燒彈', incgrenade: '燃燒彈', knife: '刀', taser: 'Zeus', world: '摔死 / 其他',
+  molotov: '燃燒彈', incgrenade: '燃燒彈', smokegrenade: '煙霧彈', flashbang: '閃光彈', decoy: '誘餌彈', c4: 'C4',
+  knife: '刀', knife_t: '刀', taser: 'Zeus', world: '摔死 / 其他',
 }
 export const weaponName = (w) => WEAPONS[w] || w || '?'
+// close a drawer or modal with the Escape key
+export function useEscape(onClose, active = true) {
+  useEffect(() => {
+    if (!active || !onClose) return
+    const h = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [onClose, active])
+}
 export const mapName = (m) => (m || '').replace(/^de_|^cs_/, '')
 
 export function Badge({ r, sm }) {
@@ -39,3 +50,22 @@ export function Bar({ value, max = 1, color = 'var(--accent)' }) {
 export function Spinner() { return <div className="spin" /> }
 export function Empty({ children }) { return <div className="empty">{children}</div> }
 export const sideChip = (s) => <span className={`chip ${s === 'T' ? 't' : 'ct'}`}>{s}</span>
+
+export function LazyDetails({ open: initOpen = false, summary, className = 'card', style, children }) {
+  const [open, setOpen] = useState(Boolean(initOpen))
+  const [mounted, setMounted] = useState(Boolean(initOpen))
+  useEffect(() => {
+    if (initOpen) { setOpen(true); setMounted(true) }
+  }, [initOpen])
+  return (
+    <details className={className} style={style} open={open}
+      onToggle={(e) => {
+        const isOpen = e.currentTarget.open
+        setOpen(isOpen)
+        if (isOpen) setMounted(true)
+      }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 750 }}>{summary}</summary>
+      {mounted && children}
+    </details>
+  )
+}

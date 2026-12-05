@@ -22,7 +22,7 @@ const ZH = {
   opening_win_line: '你打的首殺對決贏 {a}（全場 {b}）。',
   'What kills you': '你被什麼槍打死', killed_by_note: '最常殺死你的槍。被 AWP 打死佔 {a}。', 'Waiting for downloads': '等待下載完成',
   waiting_retry: '{n} 個檔案下載中，稍後自動重試', Retry: '重試',
-  fail_incomplete: '檔案不完整（下載中斷），讀不到內容。請在完美平台重新下載。', fail_locked: '檔案被其他程式佔用，稍後再試。',
+  fail_incomplete: '檔案不完整（下載中斷），讀不到內容。請在完美平台重新下載。', fail_locked: '檔案被其他程式佔用，稍後再試。', fail_norounds: '打不到 3 回合（只有熱身，或 demo 太早斷掉），已略過。', fail_notdemo: '不是可讀取的 CS2 demo。',
   Rating: 'Rating', 'W-L': '勝-負', Rounds: '回合', Kills: '擊殺', Deaths: '死亡', Clutches: '殘局', 'Opening duels': '首殺對決',
   'Key takeaways': '最重要的改進點', 'When you die': '你什麼時候死', 'Where you die': '你在哪裡死',
   'In what situation': '在什麼情況下死', Mistakes: '失誤類型', Shooting: '開槍習慣', Trend: '趨勢',
@@ -82,6 +82,7 @@ const EN = {
   import_done_failed: 'Import finished, {n} failed', waiting_retry: '{n} file(s) still downloading, will retry automatically',
   fail_incomplete: 'File is incomplete (download was cut off) and has nothing readable. Download it again in Perfect World.',
   fail_locked: 'File is in use by another program, try again later.',
+  fail_norounds: 'Fewer than 3 rounds were played (warmup only, or the demo stops too early). Skipped.', fail_notdemo: 'Not a readable CS2 demo.',
   recurring_rule: 'Counted per round and compared with the other players in the same matches. Listed only with at least {r} relevant rounds, {k}+ rounds where it happened, a rate {g}+ points and 30% above the lobby, and in at least half of the matches. "Watch" items are slightly above the lobby but not clearly.',
   recurring_line: '{k} of {n} rounds ({p}%), lobby {l}%; {w}% of those rounds lost; in {m} of {mt} matches',
   placement_note: 'Each dot is where your crosshair was relative to the enemy body when you fired (game units; crouching enemies are scaled to standing). The first bullet has no recoil, so it shows your crosshair placement.',
@@ -130,7 +131,7 @@ Object.assign(ZH, {
 })
 Object.assign(ZH, { 'When & where you die': '何時何地陣亡', 'Mistakes': '失誤', 'Trend & maps': '趨勢與地圖', Economy: '經濟', movement: '身法' })
 Object.assign(ZH, { 'Starting side': '開局陣營', 'Freeze time': '凍結時間', 'When & where you die': '何時何地陣亡' })
-Object.assign(ZH, { 'Downloading…': '下載中…' })
+Object.assign(ZH, { 'Downloading…': '下載中…', 'Pre-Queue Cheat Sheet': '開排前小抄' })
 Object.assign(ZH, {
   'Map & side overview': '各地圖與陣營', 'Round win %': '回合勝率', 'Survival %': '存活率', 'Takes opening %': '參與首殺比例',
   Role: '角色', 'Post-plant spot': '下包後站位', 'Distance to bomb': '離包距離', 'Fights won': '對槍勝率', 'Typical fight distance': '常見對槍距離',
@@ -146,7 +147,7 @@ Object.assign(ZH, {
   Times: '次數', Lineup: '落點穩不穩', 'Same spot every time': '固定', 'Roughly the same': '大致固定 ±{m}m', Scattered: '分散 ±{m}m', 'Once only': '只丟過一次',
   lineup_note: '落點穩不穩：同一組道具每一顆，離它們平均落點有多遠。「固定」= 每次都丟在同一點，像背好的定點道具；「±3m」= 平均差 3 公尺；「分散」= 每次落點都不一樣，可能沒有固定丟法。',
   Smoke: '煙霧', Flash: '閃光', HE: '手雷', Molotov: '燃燒彈', 'No rounds on this side yet': '這個陣營還沒有回合資料',
-  Maps: '地圖優缺點', Habits: '對槍習慣', Playbook: '戰術習慣', Progress: '進步追蹤', 'Things to work on': '要改進的 3 件事', 'Went well': '做得好',
+  Maps: '地圖優缺點', Habits: '對槍習慣', Playbook: '戰術習慣', Progress: '進步追蹤', 'Things to work on': '要改進', 'Went well': '做得好',
   rotation_line: '下包前轉點 {n} 回合（{p}%），通常 {s} 秒離開原位，{d} 秒到位，回合勝率 {w}%',
   retake_line: '下包後回防 {n} 回合（{p}%），通常 {s} 秒開始回，{d} 秒到位，回合勝率 {w}%',
   progress_hint: '前 {a} 場 vs 最近 {b} 場', predict_hint: '前 30 秒在同一位置的機率，越高越容易被預判',
@@ -326,6 +327,51 @@ Object.assign(ZH, {
   Survival: '存活率',
   'Multi-kills': '多殺爆發',
   'Round Swing': '回合勝率貢獻',
+  // v1.8 additions
+  'Feature Guide': '功能使用指南',
+  'Feature Guide & Navigation': '功能總覽與快速導航指南',
+  Go: '前往',
+  'New Match Imported': '剛匯入新比賽',
+  'Open match report': '查看該場戰報',
+  'Open full match': '開啟完整比賽復盤',
+  'Gold Standard': '最佳範本',
+  'Leak Clip': '失誤片段',
+  '8s Preview': '8 秒循環預覽',
+  'Save Card PNG': '匯出戰績名片 PNG',
+  'vs Lobby average': '對比 全場平均',
+  Friend: '指定玩家',
+  'Per-Weapon Spray Recoil Drift (Bullets 1–10)': '分武器壓槍彈道偏移（第 1–10 發）',
+  weapons: '把武器',
+  'Spray at least 15 bullets on an automatic weapon to chart your median recoil path.': '單把自動武器掃射累計至少 15 發子彈，即可繪製前 10 發彈道中位數軌跡。',
+  Height: '垂直高度',
+  Horiz: '水平偏移',
+  'Hit %': '命中率',
+  '1vX Clutch & Retake Anatomy': '1vX 殘局與回防轉換率拆解',
+  'No 1vX clutch attempts in these matches yet.': '這些比賽中暫時沒有 1vX 殘局紀錄。',
+  'By Opponents Remaining': '依剩餘敵人數拆解',
+  'By Bomb Context (T Post-Plant vs CT Retake)': '依下包前後情境拆解',
+  Context: '情境',
+  'Clutch Replay Clips': '殘局 2D 復盤捷徑',
+  'Interactive Grenade Lineup Atlas': '互動道具拋物線圖譜（投擲點 → 落點）',
+  'Re-import demos cleanly or throw grenades to unlock lineup trajectories.': '新匯入比賽或累積投擲道具後即可解鎖道具拋物線軌跡圖。',
+  Smoke: '煙霧彈',
+  Flash: '閃光彈',
+  Molotov: '燃燒彈',
+  HE: '高爆手雷',
+  'Effective only': '只看有效道具',
+  throws: '顆道具',
+  effective: '有效',
+  wasted: '浪費',
+  'Lineup inspector': '拋物線明細檢視',
+  'enemy blind': '敵方致盲',
+  'Click map arrow to jump straight into this round replay.': '點擊地圖上的箭頭可直接跳轉至該回合 2D 復盤。',
+  'Team Economy Curve, Bad Forces & Unused Utility on Death': '每回合隊伍經濟走勢、高風險強起與陣亡未丟道具',
+  'Risky Force Buys': '高風險強起回合',
+  Winner: '回合勝方',
+  'Avg Unused Utility Left on Death': '陣亡時身上平均殘留道具價值',
+  'Audio rings': '腳步聲圓圈',
+  Upper: '上層',
+  Lower: '下層',
 })
 
 Object.assign(EN, {
@@ -336,7 +382,12 @@ Object.assign(EN, {
   ratings_formula_note: 'HLTV 3.0 blends 6 sub-ratings: eco-adjusted kills (weighting duels by buy matchup difficulty), ADR damage, survival, KAST, multi-kill bursts, and win-probability Round Swing. Leetify Rating expresses your signed +/- net advantage vs lobby across Round Swing, Opening duels, Clutches, Utility, and Trading. RWS credits kills and bomb plants strictly inside rounds your team won.',
   dossier_hint: '1-click copy a dense data brief with exact round timestamps to paste into Claude, Gemini, or ChatGPT:',
   ai_off_note: 'Built-in AI chat is currently off (1-click Dossier Copy above always works free). Enable local Ollama or an API endpoint in',
+  guide_intro: 'All deep-dive analytics stay tucked behind calm tabs until you want them. Pick any goal below to jump straight to it, or press Ctrl+K anytime.',
+  atlas_hover_hint: 'Hover any arrow on the radar to inspect throw distance, landing callout, blind seconds, or grenade damage. Click an arrow to open that round replay.',
 })
+
+ZH.guide_intro = '所有進階分析都刻意收進簡潔分頁與展開抽屜中，不干擾平常看診斷。直接依你的目的點選下方任一項即可一鍵跳轉，或隨時按 Ctrl+K 搜尋。'
+ZH.atlas_hover_hint = '將滑鼠移到雷達圖上的任一條箭頭，可檢視該顆道具的投擲起點、落點報點與致盲/傷害成果；直接點擊即可跳進該回合 2D 復盤。'
 
 // hover explanations: find the English label behind the text on screen
 let REV = null

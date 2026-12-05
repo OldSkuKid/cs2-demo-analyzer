@@ -99,3 +99,18 @@ def test_finished_download_replaces_partial_match(tmp_path, monkeypatch):
     assert int(db.q("SELECT rounds FROM matches WHERE match_id = ?", [mid1])["rounds"][0]) == 4
     assert int(db.q("SELECT COUNT(*) n FROM player_matches WHERE match_id = ?", [mid1])["n"][0]) == 10
     assert int(db.q("SELECT file_size FROM matches WHERE match_id = ?", [mid1])["file_size"][0]) == z.stat().st_size
+
+
+def test_reasons_for_broken_files():
+    fe = importer.friendly_error
+    assert fe(RuntimeError("Exception: UnknownDemoCmd(6563)")).startswith("notdemo:")
+    assert fe(RuntimeError("PanicException: range end index 16")).startswith("notdemo:")
+    assert fe(ValueError("x.zip does not contain a .dem file")).startswith("notdemo:")
+    assert fe(importer.NoRounds("x has no complete rounds")).startswith("norounds:")
+
+
+def test_parse_worker_errors_can_cross_processes():
+    import pickle
+    with pytest.raises(RuntimeError) as e:
+        importer._parse_worker("/nonexistent/file.dem")
+    pickle.loads(pickle.dumps(e.value))

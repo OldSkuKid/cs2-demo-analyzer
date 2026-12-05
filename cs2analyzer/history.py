@@ -57,15 +57,16 @@ BURST_DB_COLS = ["round", "t", "steamid", "weapon", "wclass", "burst", "target",
 POS_COLS = ["round", "t", "steamid", "side", "x", "y", "place"]
 PR_COLS = ["round", "steamid", "side", "won", "kills", "died", "death_t", "opening", "first_contact", "role", "buy", "planted",
            "pp_place", "pp_dist", "rot_t", "rot_dur", "place_10", "place_20", "place_30"]
-UTIL_COLS = ["round", "steamid", "side", "type", "t", "land_t", "throw_place", "x", "y", "place",
+UTIL_COLS = ["round", "steamid", "side", "type", "t", "land_t", "throw_place", "throw_x", "throw_y", "x", "y", "place",
              "on_time", "enemies_blinded", "enemy_blind_s", "teammates_blinded", "team_blind_s",
              "flash_assists", "enemy_dmg", "team_dmg", "kills", "duration_s", "wasted"]
 IMPACT_COLS = ["round", "t", "killer_steamid", "killer_side", "victim_steamid", "victim_side",
                "t_alive_before", "ct_alive_before", "planted", "p_before", "p_after", "delta_pct",
                "buy_killer", "buy_victim"]
-SCHEMA_VERSION = "4"
+CLUTCH_COLS = ["round", "steamid", "side", "vs", "t", "won", "post_plant"]
+SCHEMA_VERSION = "5"
 DATA_TABLES = ["matches", "player_matches", "insights", "deaths", "kills", "shots", "bullets", "bursts", "movement",
-               "positions", "player_rounds", "utility", "round_impacts"]
+               "positions", "player_rounds", "utility", "round_impacts", "clutches"]
 SHOT_COLS = ["steamid", "wclass", "shots", "first_shots", "first_moving", "first_airborne", "first_hits"]
 
 
@@ -105,13 +106,16 @@ def _schema() -> str:
         buy VARCHAR, planted BOOLEAN, pp_place VARCHAR, pp_dist DOUBLE, rot_t DOUBLE, rot_dur DOUBLE,
         place_10 VARCHAR, place_20 VARCHAR, place_30 VARCHAR);
     CREATE TABLE IF NOT EXISTS utility (match_id VARCHAR, map VARCHAR, "round" INTEGER, steamid VARCHAR, side VARCHAR,
-        type VARCHAR, t DOUBLE, land_t DOUBLE, throw_place VARCHAR, x DOUBLE, y DOUBLE, place VARCHAR,
+        type VARCHAR, t DOUBLE, land_t DOUBLE, throw_place VARCHAR, throw_x DOUBLE, throw_y DOUBLE,
+        x DOUBLE, y DOUBLE, place VARCHAR,
         on_time BOOLEAN, enemies_blinded INTEGER, enemy_blind_s DOUBLE, teammates_blinded INTEGER, team_blind_s DOUBLE,
         flash_assists INTEGER, enemy_dmg INTEGER, team_dmg INTEGER, kills INTEGER, duration_s DOUBLE, wasted BOOLEAN);
     CREATE TABLE IF NOT EXISTS round_impacts (match_id VARCHAR, map VARCHAR, "round" INTEGER, t DOUBLE,
         killer_steamid VARCHAR, killer_side VARCHAR, victim_steamid VARCHAR, victim_side VARCHAR,
         t_alive_before INTEGER, ct_alive_before INTEGER, planted BOOLEAN, p_before DOUBLE, p_after DOUBLE,
         delta_pct DOUBLE, buy_killer VARCHAR, buy_victim VARCHAR);
+    CREATE TABLE IF NOT EXISTS clutches (match_id VARCHAR, map VARCHAR, "round" INTEGER, steamid VARCHAR,
+        side VARCHAR, vs INTEGER, t DOUBLE, won BOOLEAN, post_plant BOOLEAN);
     CREATE TABLE IF NOT EXISTS meta (k VARCHAR PRIMARY KEY, v VARCHAR);
     CREATE TABLE IF NOT EXISTS tracked (steamid VARCHAR PRIMARY KEY, label VARCHAR, note VARCHAR, added_at TIMESTAMP);
     CREATE TABLE IF NOT EXISTS missions (id VARCHAR PRIMARY KEY, steamid VARCHAR, metric_key VARCHAR,
@@ -127,6 +131,7 @@ class DB:
         self.path = Path(path or DB_PATH)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.con = duckdb.connect(str(self.path))
+        self.version = 0
         self.con.execute("CREATE TABLE IF NOT EXISTS meta (k VARCHAR PRIMARY KEY, v VARCHAR)")
         cur = self.con.execute("SELECT v FROM meta WHERE k = 'schema'").fetchall()
         if not cur or cur[0][0] != SCHEMA_VERSION:
@@ -156,6 +161,7 @@ class DB:
     def x(self, sql: str, params=None):
         with _LOCK:
             self.con.execute(sql, params or [])
+            self.version += 1
 
     def insert_df(self, table: str, df: pd.DataFrame, cols: list[str]):
         if df is None or df.empty:
@@ -165,6 +171,7 @@ class DB:
             quoted = ", ".join(f'"{c}"' for c in cols)
             self.con.execute(f"INSERT INTO {table} ({quoted}) SELECT {quoted} FROM _tmp")
             self.con.unregister("_tmp")
+            self.version += 1
 
 
 def connect(path=None) -> DB:
@@ -205,7 +212,7 @@ def known_match_ids(db: DB) -> set:
 def save_match(db: DB, path, data, prepared=None) -> str:
     """Analyze every player of a parsed demo and store results + contexts."""
     from .aim import match_aim
-    from .analysis import death_context, kill_context, player_stats, prepare, shooting_summary
+    from .analysis import clutches, death_context, kill_context, player_stats, prepare, shooting_summary
     from .economy import round_impacts
     from .insights import generate_insights
     from .library import save_report_cache
@@ -241,6 +248,16 @@ def save_match(db: DB, path, data, prepared=None) -> str:
         imp = round_impacts(p)
     except Exception:
         imp = pd.DataFrame()
+    try:
+        cl_df = clutches(p)
+        if len(cl_df):
+            pl_t = dict(zip(p.plants["round"].astype(int), p.plants["t"])) if len(p.plants) else {}
+            cl_df = cl_df.copy()
+            cl_df["post_plant"] = [bool(int(r.round) in pl_t and float(r.t) >= float(pl_t[int(r.round)])) for r in cl_df.itertuples(index=False)]
+        else:
+            cl_df = pd.DataFrame(columns=CLUTCH_COLS)
+    except Exception:
+        cl_df = pd.DataFrame()
 
     with _LOCK:
         for t in DATA_TABLES:
@@ -300,13 +317,15 @@ def save_match(db: DB, path, data, prepared=None) -> str:
             for c in ("enemies_blinded", "teammates_blinded", "flash_assists", "enemy_dmg", "team_dmg", "kills"):
                 if c in ut:
                     ut[c] = pd.to_numeric(ut[c], errors="coerce").fillna(0).astype("Int64")
-            if "duration_s" in ut:
-                ut["duration_s"] = pd.to_numeric(ut["duration_s"], errors="coerce")
+            for c in ("duration_s", "throw_x", "throw_y"):
+                if c in ut:
+                    ut[c] = pd.to_numeric(ut[c], errors="coerce")
             for c in ("on_time", "wasted"):
                 if c in ut:
                     ut[c] = ut[c].fillna(False).astype(bool)
         for name, df, cols in (("positions", pos, POS_COLS), ("player_rounds", prs, PR_COLS),
-                               ("utility", ut, UTIL_COLS), ("round_impacts", imp, IMPACT_COLS)):
+                               ("utility", ut, UTIL_COLS), ("round_impacts", imp, IMPACT_COLS),
+                               ("clutches", cl_df, CLUTCH_COLS)):
             if len(df):
                 df = df.copy()
                 df.insert(0, "map", data.map_name)
