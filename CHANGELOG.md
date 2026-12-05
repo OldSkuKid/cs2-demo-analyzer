@@ -14,6 +14,8 @@ Coach card audit: every number, example clip and sentence now matches the data b
 - Man-advantage card: the "good example" was any kill in a won round; it is now a kill you made while your team was ahead. "孤立" (isolated) is no longer claimed: it says untraded, which is what is measured.
 - Crouch-spray and first-shot cards: "被秒", "一發收下" and "錯失第一發" were not measured; the wording now says what is (died in that fight / got the kill after stopping). Sample sizes are shown for every percentage.
 - The red chip "-0.46 回合/場" now reads "你每場約少贏 0.46 回合", with a tip saying it is your own estimate. For the crouch-spray, pre-aim and first-shot cards it was a fixed guess per fight; it is now the real win-chance cost of the deaths behind the card. Cards that cost less than 0.1 round per match are not shown. Minimum values that were added to every card's cost were removed.
+- The rounds-lost number counts only what is above the other players in your matches (early deaths, man-advantage deaths, re-peeks), or the extra fights you would have won (crouch spray vs standing, moving vs stopped first shot). The crouch-spray and first-shot cards need a gap of at least 5 points, and the crouch-spray card no longer uses an assumed 45% when there were too few standing fights.
+- Cheat sheet: a teammate is only listed when you win more rounds with them on that map than your own average there, and the line shows both numbers.
 - Match insights no longer claim "before using any utility" for early deaths and early contact, which was not checked.
 
 ### Changed

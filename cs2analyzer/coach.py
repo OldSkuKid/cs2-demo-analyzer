@@ -312,7 +312,9 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
         if flagged:
             total_wpa_cost = sum(x[2] for x in greeds)
             avg_cost = total_wpa_cost / len(greeds)
-            rnds_lost = round((total_wpa_cost / 100.0) / n_matches, 2)
+            # only the part above the lobby's rate is a leak of yours
+            excess = max(0.0, (my_rate - lobby_rate) / my_rate) if my_rate else 0.0
+            rnds_lost = round((total_wpa_cost * excess / 100.0) / n_matches, 2)
             rate_val = round(len(greeds) / n_matches, 2)
             bad_clips = [_fmt_clip({"match_id": dr.match_id, "map": dr.map, "round": dr.round, "t": dr.t, "place": dr.place},
                                    (f"Kill at {kt:.0f}s, then stepped out again and died at {dr.t:.0f}s" if kt is not None
@@ -354,8 +356,9 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
         lob_rnds = max(1, int(db.q(f"SELECT COALESCE(SUM(rounds),0) r FROM player_matches WHERE match_id IN ({ids}) AND steamid <> ?", [sid])["r"][0]))
         lob_adv_pct = round(100.0 * len(lob_d) / lob_rnds, 1)
         if len(adv_d) >= max(4, n_matches) and adv_pct >= max(8.0, lob_adv_pct + 2.0):
-            cost = sum(imp_map.get((r.match_id, int(r.round), sid), 14.0) for r in adv_d.itertuples(index=False))
-            rnds_lost = round((cost / 100.0) / n_matches, 2)
+            cost = sum(abs(imp_map.get((r.match_id, int(r.round), sid), 14.0)) for r in adv_d.itertuples(index=False))
+            excess = max(0.0, (adv_pct - lob_adv_pct) / adv_pct) if adv_pct else 0.0
+            rnds_lost = round((cost * excess / 100.0) / n_matches, 2)
             bad_clips = [_fmt_clip(r, f"{int(r['team_alive'])}v{int(r['enemy_alive'])} death, not traded ({callout(r['map'], r['place'], 'en') or '?'})",
                                    f"{int(r['team_alive'])}打{int(r['enemy_alive'])} 人數佔優時陣亡，沒人換回（{callout(r['map'], r['place'], 'zh') or '?'}）",
                                    -imp_map.get((r["match_id"], int(r["round"]), sid), 14.0)) for _, r in adv_d.head(2).iterrows()]
@@ -367,8 +370,8 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
                 if win_k:
                     g0 = win_k[0]
                     good_clips.append(_fmt_clip({"match_id": g0.match_id, "map": g0.map, "round": g0.round, "t": g0.t, "place": g0.place},
-                                                f"Closed advantage cleanly from {callout(g0.map, g0.place, 'en') or 'hold'}",
-                                                f"優勢局穩住架槍收下擊殺（{callout(g0.map, g0.place, 'zh') or '架點'}）"))
+                                                f"Got a kill while ahead and won the round ({callout(g0.map, g0.place, 'en') or '?'})",
+                                                f"人數佔優時拿下擊殺，最後贏下這局（{callout(g0.map, g0.place, 'zh') or '?'}）"))
             fixes.append({
                 "key": "advantage_throw", "metric_key": "advantage_throw", "unit": "%",
                 "current_val": adv_pct, "target_val": round(max(4.0, lob_adv_pct), 1), "direction": "lower",
@@ -403,8 +406,9 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
             top_k = worst.index[0]
             mp_w, sd_w, pl_w = top_k
             cnt_w = int(worst.iloc[0])
-            cost = sum(imp_map.get((r.match_id, int(r.round), sid), 16.0) for r in early_d.itertuples(index=False))
-            rnds_lost = round((cost / 100.0) / n_matches, 2)
+            cost = sum(abs(imp_map.get((r.match_id, int(r.round), sid), 16.0)) for r in early_d.itertuples(index=False))
+            excess = max(0.0, (pct_early - lob_pct) / pct_early) if pct_early else 0.0
+            rnds_lost = round((cost * excess / 100.0) / n_matches, 2)
             # example clips come from the spot the card names (same map, side and place), never from elsewhere
             bad_sub = early_d[(early_d["map"] == mp_w) & (early_d["side"] == sd_w)
                               & ((early_d["place"] == pl_w) if pd.notna(pl_w) else early_d["place"].isna())]
@@ -455,15 +459,20 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
         if len(cr_close) >= 5 and len(cr_long) >= 5:
             win_c = 100.0 * float(cr_close["killed"].fillna(False).astype(bool).mean())
             win_l = 100.0 * float(cr_long["killed"].fillna(False).astype(bool).mean())
-            win_nl = 100.0 * float(no_long["killed"].fillna(False).astype(bool).mean()) if len(no_long) >= 5 else 45.0
+            win_nl = 100.0 * float(no_long["killed"].fillna(False).astype(bool).mean()) if len(no_long) >= 10 else None
             crouch_long_pct = round(100.0 * float(rf[rf["long"]]["crouch_spray"].fillna(False).astype(bool).mean()), 1)
             if win_c >= 48.0 and win_l + 10.0 <= win_c:
                 strengths.append({
                     "en": f"Close-range crouch sprays (<13m) win {win_c:.0f}% of fights — keep that instinct close up!",
                     "zh": f"近距離（<13m）蹲掃對槍勝率高達 {win_c:.0f}%，這是你的近戰強項，不用改掉。",
                 })
-            if crouch_long_pct >= 28.0 and (win_l < win_nl - 4.0 or win_l < 38.0):
-                cost_tot, loss_est = died_cost(cr_long[cr_long["died"].fillna(False).astype(bool)])
+            if crouch_long_pct >= 28.0 and win_nl is not None and win_l <= win_nl - 5.0:
+                # fights that standing would have won on top: (standing win% - crouch win%) of your crouch fights,
+                # each costing what your crouch-spray deaths cost on average
+                died_c = cr_long[cr_long["died"].fillna(False).astype(bool)]
+                cost_all, _ = died_cost(died_c)
+                cost_tot = cost_all / max(1, len(died_c)) * len(cr_long) * (win_nl - win_l) / 100.0
+                loss_est = round(cost_tot / 100.0 / n_matches, 2)
                 bad_c = cr_long[cr_long["died"].fillna(False).astype(bool)].head(2)
                 good_c = no_long[no_long["killed"].fillna(False).astype(bool) & ~no_long["first_moving"].fillna(False).astype(bool)].head(1)
                 bad_clips = [_fmt_clip({"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": r.t, "place": None},
@@ -546,9 +555,12 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
                 st_fights = acc_b[~acc_b["first_moving"].fillna(False).astype(bool)]
                 mv_w = 100.0 * float(mv_fights["killed"].fillna(False).astype(bool).mean()) if len(mv_fights) else 0.0
                 st_w = 100.0 * float(st_fights["killed"].fillna(False).astype(bool).mean()) if len(st_fights) else 0.0
-                cost_tot, loss_est = died_cost(mv_fights[mv_fights["died"].fillna(False).astype(bool)])
-                # only a leak when the numbers show it: enough fights both ways, and moving actually wins fewer
-                if len(mv_fights) < 10 or len(st_fights) < 10 or round(mv_w) >= round(st_w):
+                died_m = mv_fights[mv_fights["died"].fillna(False).astype(bool)]
+                cost_all, _ = died_cost(died_m)
+                cost_tot = cost_all / max(1, len(died_m)) * len(mv_fights) * max(0.0, st_w - mv_w) / 100.0
+                loss_est = round(cost_tot / 100.0 / n_matches, 2)
+                # only a leak when the numbers show it: enough fights both ways, and moving clearly wins fewer
+                if len(mv_fights) < 10 or len(st_fights) < 10 or st_w - mv_w < 5.0:
                     mv_fights = None
             if mv_pct >= max(36.0, lob_mv + 4.0) and mv_fights is not None:
                 fixes.append({
@@ -812,12 +824,19 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
             "en": f"CT duo hold with {dh['name']} at {callout(map_name, dh['place'], 'en')}: {dh['win_pct']:.0f}% round win ({dh['rounds']} rounds).",
             "zh": f"CT 跟 {dh['name']} 雙排守 {callout(map_name, dh['place'], 'zh')}：勝率 {dh['win_pct']:.0f}%（{dh['rounds']} 回合）。",
         })
-    elif [x for x in (syn.get("teammates") or []) if x.get("matches", 0) >= 3]:
-        tm = [x for x in syn["teammates"] if x.get("matches", 0) >= 3][0]
-        utility_duo.append({
-            "en": f"Queued {tm['matches']} matches with {tm['name']} ({tm['round_win_pct']:.0f}% round win).",
-            "zh": f"跟 {tm['name']} 同隊 {tm['matches']} 場（回合勝率 {tm['round_win_pct']:.0f}%）。",
-        })
+    else:
+        # a teammate only goes here when you actually win more rounds with them than you usually do on this map
+        sides = mdata.get("sides", [])
+        my_rounds = sum(int(x.get("rounds") or 0) for x in sides)
+        my_win = (sum((x.get("win_pct") or 0) * int(x.get("rounds") or 0) for x in sides) / my_rounds) if my_rounds else None
+        good = [x for x in (syn.get("teammates") or []) if x.get("matches", 0) >= 3 and my_win is not None
+                and (x.get("round_win_pct") or 0) >= my_win + 3]
+        if good:
+            tm = good[0]
+            utility_duo.append({
+                "en": f"With {tm['name']} ({tm['matches']} matches) you win {tm['round_win_pct']:.0f}% of rounds here, vs {my_win:.0f}% overall on this map.",
+                "zh": f"跟 {tm['name']} 同隊（{tm['matches']} 場）這張圖回合勝率 {tm['round_win_pct']:.0f}%，你這張圖平均 {my_win:.0f}%。",
+            })
 
     mantra_en = keep_doing[0]["en"] if keep_doing else f"Play disciplined spacing on {map_label(map_name, 'en')}."
     if stop_doing:
