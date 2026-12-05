@@ -18,17 +18,18 @@ Everything runs on your PC, and nothing is uploaded. Close the black console win
 
 ## What you get
 
-### 我的總覽 / My overview (5-pillar coaching workspace + `Ctrl+K` quick jump)
-Filter by map and by your last 10, 20 or 50 matches, or press **`Ctrl+K`** anywhere to jump straight to any metric, map cheat sheet, player, or match:
+### 我的總覽 / My overview (5-pillar coaching workspace, Feature Guide & `Ctrl+K`)
+Filter by map and by your last 10, 20 or 50 matches, press **`Ctrl+K`** to jump straight to any metric/player/match, or click **`?`** in the sidebar for the goal-oriented **Feature Guide**:
 
 - **個人教練 / Personal Coach Hub:**
   - **5-Pillar Clickable Profile:** Aim, Positioning, Utility, Opening, and Clutch & Impact scores (`0–100`).
-  - **Active Mission Tracker & Adaptive 10-Min Warmup:** Lock one high-ROI habit to track match-by-match (`✓`/`✗`) alongside a dynamically tailored warmup routine.
-  - **Root-Cause Leaks & Smart Film Room:** Ranked by rounds lost per match (`greed_repeek`, man-advantage throws, close-vs-long crouch split, spot pre-aim blindspots) with replay clips contrasting your mistakes against your own winning rounds.
-  - **Win vs. Loss Fingerprint & Mental Monitor:** Compares *your* wins vs *your* losses, session fatigue (`Game 1`–`Game 4+`), and post-loss tilt, plus 1-click **AI Coach Dossier Copy** (and optional local Ollama / API chat).
-- **評分與經濟 / Ratings & Economy:** **HLTV 3.0** (eco-adjusted 6 sub-ratings + Trade Denials), **HLTV 2.0**, **Leetify `+/-`**, **RWS**, **Playstyle DNA**, a 5-axis Skill Radar Chart, **WPA Buy-vs-Buy Economy Matrix**, and Progress trends.
+  - **Active Mission Tracker & Adaptive 10-Min Warmup:** Lock one high-ROI habit to track match-by-match (`✓`/`✗`) alongside a dynamically tailored warmup routine, plus an auto-appearing **Post-Match Digest** toast whenever a new demo finishes importing.
+  - **Root-Cause Leaks & Smart Film Room (with Inline 8s Loop Preview):** Ranked by rounds lost per match (`greed_repeek`, man-advantage throws, close-vs-long crouch split, spot pre-aim blindspots) with inline **8s looping mini-replay** modals contrasting your mistakes against your own winning rounds.
+  - **Win vs. Loss Fingerprint & Mental Monitor:** Compares *your* wins vs *your* losses, session fatigue (`Game 1`–`Game 4+`), and post-loss tilt, plus 1-click **AI Coach Dossier Copy**, **Shareable Player Card PNG Export** (`1200×630`), and optional local Ollama / API chat.
+- **評分與經濟 / Ratings & Economy:** **HLTV 3.0** (eco-adjusted 6 sub-ratings + Trade Denials), **HLTV 2.0**, **Leetify `+/-`**, **RWS**, **Playstyle DNA**, a 5-axis Skill Radar Chart with **Rank Target Benchmarks (`PW B+ / A / S`) & Friend PK** overlay, **WPA Buy-vs-Buy Economy Matrix**, **1vX Clutch & Retake Anatomy** (`1v1/1v2/1v3+`, post-plant vs CT retake), and Progress trends.
 - **槍法與對槍 / Mechanics:**
   - **Time-to-damage & pre-aim error:** reaction ms from enemy visibility (`spotted`) to first hit, crosshair angular error before shooting (`pre_aim_deg`), and distribution histograms.
+  - **Per-Weapon Spray Recoil Drift:** median `h_off`/`v_off` trajectory and hit % for bullets `1–10` across AK-47, M4, SMGs, and rifles plotted on the target silhouette.
   - **Bullet placement:** where your crosshair was on the enemy's body for your first bullet and during sprays. Green is a hit, red is a miss. The first bullet has no recoil, so this is your crosshair placement. It includes the median first-bullet height (the head is at about 64).
   - **Where your hits land:** head, chest, stomach, arms and legs.
   - **How many shots until you hit:** per weapon class, the first-bullet hit rate, which bullet landed first, how many bullets the kill took, headshot kills, and accuracy by bullet number in the spray.
@@ -54,7 +55,7 @@ Filter by map and by your last 10, 20 or 50 matches, or press **`Ctrl+K`** anywh
   - Utility habits: what they throw, from where, to where, at what time, how often, and whether it lands on the same spot every time. Hover a landing place to see every grenade's exact landing spot.
   - Kill and death spots, roles, and plain-language scouting notes.
 - **進步追蹤 / Progress:** your earlier matches against your latest, for rating, ADR, KAST, HS%, first deaths, trades, openings, utility timing, crosshair height, moving shots, first-bullet hits and crouch-spraying.
-- **道具成效 / Utility:** composite `S`–`D` utility grade and breakdown across flashes (enemies vs teammates blinded, flash assists), HE & molotovs (damage, burn duration, wasted throws), smokes, and clickable replay links to best/worst throws.
+- **道具成效 / Utility:** composite `S`–`D` utility grade and breakdown across flashes (enemies vs teammates blinded, flash assists), HE & molotovs (damage, burn duration, wasted throws), smokes, clickable replay links to best/worst throws, and a collapsible **Interactive Lineup Trajectory Atlas** plotting throw-to-landing vectors on the map radar.
 - **隊友配合與對手 / Synergy:** premade teammate win %, mutual 5s trades, duo CT site holds (12–28s proximity), toughest opponents (nemesis), and best head-to-head matchups.
 - **經濟與關鍵擊殺 / Economy & impact:** Win Probability Added (`Swing`) per kill and death, buy-vs-enemy-buy matchup matrix, high-impact vs low-leverage kills, biggest round-winning plays, and costliest deaths.
 
@@ -64,10 +65,10 @@ Every table can be sorted by clicking a column header (▲▼). Labels with a do
 - A hero header with score and result, your rating, your rank in the lobby, and stat cards with ▲▼ against your usual.
 - **3 things to work on** and **1 thing that went well**, picked from this match.
 - **Round strip:** click any round to open its replay.
-- **Insights** next to a **you vs lobby** table.
+- **Insights** next to a **you vs lobby** table, plus a collapsible **Team Economy Curve, Bad Forces & Unused Utility on Death** panel.
 - **Aim & movement** for this match only.
 - **Timeline:** every round on one axis, with your kills, deaths, teammate and enemy deaths, your grenades, and the plant, defuse or explosion.
-- **2D replay:** players moving on the radar with FOV cones, HP bars, flashblind halos, C4 carrier marker, live armor/helmet/kit/cash/utility HUD cards, smokes, molotovs (exact expiry), flashes, clickable killfeed links, `Jump to my death` / `Jump to plant` buttons, keyboard shortcuts (`Space` / `←` / `→`), and `?round=R&t=T` deep linking.
+- **2D replay:** players moving on the radar with FOV cones, HP bars, flashblind halos, C4 carrier marker, **audible footstep radius rings**, automatic/manual **Upper/Lower floor toggle** (for multi-level maps like `de_nuke`), live armor/helmet/kit/cash/utility HUD cards, smokes, molotovs (exact expiry), clickable killfeed links, `Jump to my death` / `Jump to plant` buttons, keyboard shortcuts (`Space` / `←` / `→`), and `?round=R&t=T` deep linking.
 - **Round by round** table and a **scoreboard** for all 10 players with per-round WPA **Swing**. Click any player to open their own overview.
 
 ### 玩家 / Players

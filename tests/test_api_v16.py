@@ -104,12 +104,14 @@ def test_v16_endpoints_and_replay_hud(api_env):
     assert rn.json()["callouts"]["House"]["zh"] == "測試小屋"
     assert len(server._reports) == 0
 
-    # 12-field Replay tracks + exact smoke expiry + killfeed places
+    # 14-field Replay tracks (including z + speed) + exact smoke expiry + killfeed places
     rr = c.get(f"/api/match/{mid}/replay/1")
     assert rr.status_code == 200
     rbody = rr.json()
     sample = next(f for f in rbody["tracks"]["1"] if f is not None)
-    assert len(sample) == 12
+    assert len(sample) == 14
     assert sample[6] == 100 and sample[7] is True and sample[8] is False and sample[9] == 3400 and "S" in sample[11]
+    assert isinstance(sample[12], (int, float)) and isinstance(sample[13], (int, float))
+    assert "has_lower" in rbody["meta"]
     assert rbody["nades"] and abs(rbody["nades"][0]["until"] - 25.0) < 0.05
     assert rbody["kills"][0]["victim_place"] == "House"

@@ -91,11 +91,13 @@ export default function Overview({ state, tick }) {
   const subList = SUBS[view] || []
   const sub = subList.some(([k]) => k === sp.get('sub')) ? sp.get('sub') : (subList[0]?.[0] || '')
   const mapParam = sp.get('map') || null
+  const openSection = sp.get('open') || null
 
-  const setView = (v, s) => {
+  const setView = (v, s, o) => {
     const next = { view: v }
     const defSub = s || SUBS[v]?.[0]?.[0]
     if (defSub) next.sub = defSub
+    if (o) next.open = o
     setSp(next, { replace: true })
   }
 
@@ -189,11 +191,11 @@ export default function Overview({ state, tick }) {
       <Suspense fallback={<Spinner />}>
         {view === 'coach' && (
           <CoachHub sid={sid} maps={maps.join(',')} last={last || null} tick={tick}
-            onNavigate={(v, s) => setView(v, s)} onOpenAI={() => setAiOpen(true)} />
+            onNavigate={(v, s) => setView(v, s)} onOpenAI={() => setAiOpen(true)} ov={ov} rat={rat} />
         )}
 
-        {view === 'rating' && sub === 'ratings' && <RatingsPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} prefetched={rat} />}
-        {view === 'rating' && sub === 'eco' && <EconomyPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
+        {view === 'rating' && sub === 'ratings' && <RatingsPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} prefetched={rat} ov={ov} />}
+        {view === 'rating' && sub === 'eco' && <EconomyPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} openSection={openSection} />}
         {view === 'rating' && sub === 'prog' && (
           <div style={{ display: 'grid', gap: 18 }}>
             <ProgressPanel h={habits} />
@@ -201,7 +203,7 @@ export default function Overview({ state, tick }) {
           </div>
         )}
 
-        {view === 'mech' && sub === 'aim' && <AimPanel aim={ov.aim} overall />}
+        {view === 'mech' && sub === 'aim' && <AimPanel aim={ov.aim} overall openSection={openSection} />}
         {view === 'mech' && sub === 'fights' && <EngagePanel h={habits} />}
         {view === 'mech' && sub === 'die' && <>
           <div className="card">
@@ -282,7 +284,7 @@ export default function Overview({ state, tick }) {
         </>}
 
         {view === 'tactics' && sub === 'cheat' && <CheatSheetPanel sid={sid} maps={ov.maps} initialMap={mapParam} last={last || null} tick={tick} />}
-        {view === 'tactics' && sub === 'util' && <UtilityPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
+        {view === 'tactics' && sub === 'util' && <UtilityPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} openSection={openSection} />}
         {view === 'tactics' && sub === 'maps' && <MapsPanel h={habits} />}
         {view === 'tactics' && sub === 'play' && <PlaybookPanel sid={sid} maps={maps.length ? maps : ov.maps} last={last || null} tick={tick} />}
 

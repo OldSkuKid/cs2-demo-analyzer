@@ -9,7 +9,7 @@ export function toPx(meta, x, y) {
 }
 
 // Loads radar image (if downloaded) or a movement footprint silhouette; returns a drawBackground(ctx, size) fn.
-export function useMapBackground(map, matchId) {
+export function useMapBackground(map, matchId, lower = false) {
   const [bg, setBg] = useState({ meta: null, img: null, fp: null, ready: false })
   useEffect(() => {
     if (!map) return
@@ -17,8 +17,11 @@ export function useMapBackground(map, matchId) {
     api.mapMeta(map).then(async (meta) => {
       let img = null, fp = null
       if (meta.radar) {
-        img = imgCache[map] || await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = `/api/maps/${map}/radar.png` })
-        if (img) imgCache[map] = img
+        const key = lower ? `${map}:lower` : map
+        const load = (u) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = u })
+        img = imgCache[key] || await load(`/api/maps/${map}/radar.png${lower ? '?lower=true' : ''}`)
+        if (!img && lower) img = imgCache[map] || await load(`/api/maps/${map}/radar.png`)
+        if (img) imgCache[key] = img
       }
       if (!img) {
         const key = matchId || map
@@ -28,7 +31,7 @@ export function useMapBackground(map, matchId) {
       if (live) setBg({ meta, img, fp, ready: true })
     }).catch(() => live && setBg({ meta: null, img: null, fp: null, ready: true }))
     return () => { live = false }
-  }, [map, matchId])
+  }, [map, matchId, lower])
   return bg
 }
 function fpCanvas(fp) {

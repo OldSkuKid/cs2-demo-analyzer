@@ -43,3 +43,4 @@ api.dossier = (sid, maps, last, lang) => get(`/api/coach/${sid}/dossier?${new UR
 api.askCoach = (sid, body) => post(`/api/coach/${sid}/ask`, body)
 api.createMission = (sid, body) => post(`/api/missions/${sid}`, body)
 api.updateMission = (id, status) => patch(`/api/missions/${id}`, { status })
+api.digest = (sid) => get(`/api/digest/${sid}`)

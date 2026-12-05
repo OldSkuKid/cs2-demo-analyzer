@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
+import MiniReplayModal from './MiniReplayModal'
+import { downloadPlayerCard } from './PlayerCardExport'
 import { fmt, mapName, Spinner } from './ui'
 
 const PILLAR_ROUTE = {
@@ -13,11 +15,12 @@ const PILLAR_ROUTE = {
   clutch: ['rating', 'eco'],
 }
 
-export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI }) {
+export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI, ov, rat: ratProp }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
   const [c, setC] = useState(null)
   const [openFix, setOpenFix] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [clipModal, setClipModal] = useState(null)
 
   const load = () => {
     if (!sid) return
@@ -157,34 +160,49 @@ export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI }
                         <div style={{ fontSize: '.88rem' }}><b>{t('In-Game Rule')}:</b> {zh ? fx.action_zh : fx.action}</div>
                       </div>
 
-                      {((fr.mistakes || []).length > 0 || (fr.good_contrast || []).length > 0) && (
-                        <div className="grid g2" style={{ marginTop: 10 }}>
-                          <div className="card" style={{ padding: 12 }}>
-                            <div className="bad" style={{ fontSize: '.76rem', fontWeight: 700, marginBottom: 6 }}>{t('Film Room: Leak Clips')}</div>
-                            {(fr.mistakes || []).map((cl, idx) => (
-                              <div key={idx} className="row between" style={{ fontSize: '.8rem', padding: '4px 0', borderTop: idx ? '1px solid var(--line)' : 'none' }}>
-                                <span>{zh ? cl.caption_zh : cl.caption}</span>
-                                <Link to={`/match/${cl.match_id}?round=${cl.round}${cl.t != null ? `&t=${cl.t}` : ''}`} style={{ color: 'var(--accent2)', fontWeight: 700, whiteSpace: 'nowrap', marginLeft: 8 }}>
-                                  {mapName(cl.map)} R{cl.round} {cl.t != null ? `${fmt(cl.t, 0)}s` : ''} →
-                                </Link>
-                              </div>
-                            ))}
+                      {((fr.mistakes || []).length > 0 || (fr.good_contrast || []).length > 0) && (() => {
+                        const allClips = [
+                          ...(fr.mistakes || []).map((cl) => ({ ...cl, kind: 'leak' })),
+                          ...(fr.good_contrast || []).map((cl) => ({ ...cl, kind: 'good' })),
+                        ]
+                        const mLen = (fr.mistakes || []).length
+                        return (
+                          <div className="grid g2" style={{ marginTop: 10 }}>
+                            <div className="card" style={{ padding: 12 }}>
+                              <div className="bad" style={{ fontSize: '.76rem', fontWeight: 700, marginBottom: 6 }}>{t('Film Room: Leak Clips')}</div>
+                              {(fr.mistakes || []).map((cl, idx) => (
+                                <div key={idx} className="row between" style={{ fontSize: '.8rem', padding: '4px 0', borderTop: idx ? '1px solid var(--line)' : 'none', gap: 6 }}>
+                                  <span style={{ flex: 1 }}>{zh ? cl.caption_zh : cl.caption}</span>
+                                  <button className="btn small" style={{ padding: '2px 7px', fontSize: '.73rem' }}
+                                    onClick={() => setClipModal({ clips: allClips, idx })}>
+                                    8s ▶
+                                  </button>
+                                  <Link to={`/match/${cl.match_id}?round=${cl.round}${cl.t != null ? `&t=${cl.t}` : ''}`} style={{ color: 'var(--accent2)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                                    {mapName(cl.map)} R{cl.round} {cl.t != null ? `${fmt(cl.t, 0)}s` : ''} →
+                                  </Link>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="card" style={{ padding: 12 }}>
+                              <div className="good" style={{ fontSize: '.76rem', fontWeight: 700, marginBottom: 6 }}>{t('Your Own Gold-Standard Clip')}</div>
+                              {!(fr.good_contrast || []).length ? (
+                                <div className="muted" style={{ fontSize: '.78rem' }}>{t('Keep building winning rounds for contrast clips')}</div>
+                              ) : fr.good_contrast.map((cl, idx) => (
+                                <div key={idx} className="row between" style={{ fontSize: '.8rem', padding: '4px 0', gap: 6 }}>
+                                  <span style={{ flex: 1 }}>{zh ? cl.caption_zh : cl.caption}</span>
+                                  <button className="btn small" style={{ padding: '2px 7px', fontSize: '.73rem' }}
+                                    onClick={() => setClipModal({ clips: allClips, idx: mLen + idx })}>
+                                    8s ▶
+                                  </button>
+                                  <Link to={`/match/${cl.match_id}?round=${cl.round}${cl.t != null ? `&t=${cl.t}` : ''}`} style={{ color: 'var(--good)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                                    {mapName(cl.map)} R{cl.round} {cl.t != null ? `${fmt(cl.t, 0)}s` : ''} →
+                                  </Link>
+                                </div>
+                              ))}
+                            </div>
                           </div>
-                          <div className="card" style={{ padding: 12 }}>
-                            <div className="good" style={{ fontSize: '.76rem', fontWeight: 700, marginBottom: 6 }}>{t('Your Own Gold-Standard Clip')}</div>
-                            {!(fr.good_contrast || []).length ? (
-                              <div className="muted" style={{ fontSize: '.78rem' }}>{t('Keep building winning rounds for contrast clips')}</div>
-                            ) : fr.good_contrast.map((cl, idx) => (
-                              <div key={idx} className="row between" style={{ fontSize: '.8rem', padding: '4px 0' }}>
-                                <span>{zh ? cl.caption_zh : cl.caption}</span>
-                                <Link to={`/match/${cl.match_id}?round=${cl.round}${cl.t != null ? `&t=${cl.t}` : ''}`} style={{ color: 'var(--good)', fontWeight: 700, whiteSpace: 'nowrap', marginLeft: 8 }}>
-                                  {mapName(cl.map)} R{cl.round} {cl.t != null ? `${fmt(cl.t, 0)}s` : ''} →
-                                </Link>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                        )
+                      })()}
 
                       <div className="row between wrap" style={{ marginTop: 10 }}>
                         <span className="muted" style={{ fontSize: '.78rem' }}>{t('Current')}: {fx.current_val}{fx.unit} → {t('Target')}: {fx.target_val}{fx.unit}</span>
@@ -262,10 +280,14 @@ export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI }
         <div className="muted" style={{ fontSize: '.84rem' }}>{t('coach_tools_hint')}</div>
         <div className="row wrap" style={{ gap: 8 }}>
           <button className="btn" onClick={() => onNavigate('tactics', 'cheat')}>{t('Pre-Queue Map Cheat Sheet')}</button>
+          <button className="btn" onClick={() => downloadPlayerCard(ov, ratProp || rat, lang)} disabled={!ov || !(ratProp || rat?.pillars)}>{t('Save Card PNG')}</button>
           <button className="btn" onClick={quickCopyDossier}>{t(copied ? 'Copied!' : 'Copy AI Coach Dossier')}</button>
           <button className="btn primary" onClick={onOpenAI}>{t('Open AI Coach')}</button>
         </div>
       </div>
+      {clipModal && (
+        <MiniReplayModal clips={clipModal.clips} initialIdx={clipModal.idx} focus={sid} onClose={() => setClipModal(null)} />
+      )}
     </div>
   )
 }

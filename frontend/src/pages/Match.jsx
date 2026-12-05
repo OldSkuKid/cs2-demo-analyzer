@@ -9,6 +9,7 @@ import { noteT, pick, useLang, useT } from '../i18n'
 import { Insight } from './Overview'
 
 const AimPanel = lazy(() => import('../components/AimPanel'))
+const MatchEconomyChart = lazy(() => import('../components/MatchEconomyChart'))
 const Replay = lazy(() => import('../components/Replay'))
 
 const EV = {
@@ -130,34 +131,47 @@ export default function Match({ state }) {
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon name={ic} size={16} />{t(l)}</button>))}
       </div>
 
-      {tab === 'ins' && <div className="grid g32">
-        <div>
-          {(rep.insights || []).length ? rep.insights.map((i, k) => <Insight key={k} ins={i} lang={lang} />) : <div className="card muted">{t('Nothing flagged')}</div>}
-          {rep.data_notes?.length > 0 && <div className="card" style={{ marginTop: 10 }}><h3>{t('Data notes')}</h3>{rep.data_notes.map((n, i) => <div key={i} className="muted" style={{ fontSize: '.82rem', marginBottom: 4 }}>• {noteT(lang, n)}</div>)}</div>}
-        </div>
-        <div className="card">
-          <h3><Icon name="backup" color="var(--blue)" />{t('You vs lobby')}</h3>
-          <table className="tb"><thead><tr><th /><th>{S.name}</th><th>{t('Lobby')}</th><th>{t('vs usual')}</th></tr></thead>
-            <tbody>{cmp.map(([l, k, d, b]) => {
-              const v = S[k], lv = L[k]
-              const good = v == null || lv == null ? null : b === 'higher' ? v >= lv : v <= lv
-              return <tr key={k}><td>{t(l)}</td><td className={good == null ? '' : good ? 'good' : 'bad'}>{fmt(v, d)}</td><td>{fmt(lv, d)}</td><td className="muted">{fmt(B[k], d)}</td></tr>
-            })}</tbody></table>
-          {rep.utility?.total > 0 && (
-            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
-              <div className="row between" style={{ marginBottom: 6 }}>
-                <b><Icon name="flash-grenade" size={14} color="#f2b705" style={{ marginRight: 6 }} />{t('Utility grade')}</b>
-                <span><b>{rep.utility.grade}</b> ({rep.utility.score}/100){rep.utility.lobby?.score != null ? <span className="muted" style={{ fontSize: '.78rem', marginLeft: 6 }}>{t('Lobby')} {rep.utility.lobby.score}</span> : ''}</span>
+      {tab === 'ins' && <>
+        <div className="grid g32">
+          <div>
+            {(rep.insights || []).length ? rep.insights.map((i, k) => <Insight key={k} ins={i} lang={lang} />) : <div className="card muted">{t('Nothing flagged')}</div>}
+            {rep.data_notes?.length > 0 && <div className="card" style={{ marginTop: 10 }}><h3>{t('Data notes')}</h3>{rep.data_notes.map((n, i) => <div key={i} className="muted" style={{ fontSize: '.82rem', marginBottom: 4 }}>• {noteT(lang, n)}</div>)}</div>}
+          </div>
+          <div className="card">
+            <h3><Icon name="backup" color="var(--blue)" />{t('You vs lobby')}</h3>
+            <table className="tb"><thead><tr><th /><th>{S.name}</th><th>{t('Lobby')}</th><th>{t('vs usual')}</th></tr></thead>
+              <tbody>{cmp.map(([l, k, d, b]) => {
+                const v = S[k], lv = L[k]
+                const good = v == null || lv == null ? null : b === 'higher' ? v >= lv : v <= lv
+                return <tr key={k}><td>{t(l)}</td><td className={good == null ? '' : good ? 'good' : 'bad'}>{fmt(v, d)}</td><td>{fmt(lv, d)}</td><td className="muted">{fmt(B[k], d)}</td></tr>
+              })}</tbody></table>
+            {rep.utility?.total > 0 && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+                <div className="row between" style={{ marginBottom: 6 }}>
+                  <b><Icon name="flash-grenade" size={14} color="#f2b705" style={{ marginRight: 6 }} />{t('Utility grade')}</b>
+                  <span><b>{rep.utility.grade}</b> ({rep.utility.score}/100){rep.utility.lobby?.score != null ? <span className="muted" style={{ fontSize: '.78rem', marginLeft: 6 }}>{t('Lobby')} {rep.utility.lobby.score}</span> : ''}</span>
+                </div>
+                <div className="row between muted" style={{ fontSize: '.82rem' }}>
+                  <span>{t('On-time %')}: {fmt(rep.utility.on_time_pct)}%</span>
+                  <span>{t('Wasted %')}: {fmt(rep.utility.wasted_pct)}%</span>
+                  <span>{t('Nade dmg')}: {rep.utility.total_enemy_dmg}</span>
+                </div>
               </div>
-              <div className="row between muted" style={{ fontSize: '.82rem' }}>
-                <span>{t('On-time %')}: {fmt(rep.utility.on_time_pct)}%</span>
-                <span>{t('Wasted %')}: {fmt(rep.utility.wasted_pct)}%</span>
-                <span>{t('Nade dmg')}: {rep.utility.total_enemy_dmg}</span>
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
-      </div>}
+        {(rep.economy_timeline?.length > 0 || rep.scoreboard?.some((p) => p.unused_util_avg != null)) && (
+          <details className="card" style={{ marginTop: 14 }} open={sp.get('open') === 'economy'}>
+            <summary style={{ cursor: 'pointer', fontWeight: 750 }}>
+              <Icon name="two-coins" color="#ffd43b" style={{ marginRight: 8 }} />
+              {t('Team Economy Curve, Bad Forces & Unused Utility on Death')}
+            </summary>
+            <Suspense fallback={<Spinner />}>
+              <MatchEconomyChart rounds={rep.economy_timeline || []} scoreboard={rep.scoreboard || []} focus={focus} />
+            </Suspense>
+          </details>
+        )}
+      </>}
       <Suspense fallback={<Spinner />}>
         {tab === 'aim' && <AimPanel aim={rep.aim} />}
         {tab === 'replay' && <Replay matchId={id} map={rep.map} round={round} focus={focus} rounds={rep.timelines || []} setRound={setRound} initialTime={initT} />}

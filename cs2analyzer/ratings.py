@@ -380,6 +380,14 @@ def player_ratings(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
             {"key": "opening", "label": "Opening", "label_zh": "首殺", "you": pillars_me["opening"], "lobby": pillars_lob["opening"]},
             {"key": "clutch", "label": "Clutch & Impact", "label_zh": "殘局與影響力", "you": pillars_me["clutch"], "lobby": pillars_lob["clutch"]},
         ],
+        "benchmarks": {
+            "pw_b": {"label": "Premier 10K / PW B+", "label_zh": "10K 分／完美 B+",
+                     "scores": {"aim": 56.0, "positioning": 58.0, "utility": 52.0, "opening": 54.0, "clutch": 54.0}},
+            "pw_a": {"label": "Premier 15K / PW A", "label_zh": "15K 分／完美 A",
+                     "scores": {"aim": 68.0, "positioning": 68.0, "utility": 64.0, "opening": 62.0, "clutch": 62.0}},
+            "pw_s": {"label": "FACEIT Lv10 / PW S", "label_zh": "FACEIT Lv10／完美 S",
+                     "scores": {"aim": 80.0, "positioning": 78.0, "utility": 76.0, "opening": 72.0, "clutch": 72.0}},
+        },
     }
 
 

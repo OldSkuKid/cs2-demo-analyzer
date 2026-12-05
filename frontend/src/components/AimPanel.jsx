@@ -3,7 +3,7 @@ import { Bar as RBar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
 import SortTable from './SortTable'
-import { Bar, fmt } from './ui'
+import { Bar, fmt, weaponName } from './ui'
 
 const W = 70, H = 84   // game units shown around the target (x: -70..70, y: 0..84)
 const tip = { contentStyle: { background: '#121925', border: '1px solid #222c3f', borderRadius: 10 }, labelStyle: { color: '#e8ebf2' } }
@@ -70,10 +70,11 @@ function Cmp({ label, me, lobby, recent, better = 'lower', suffix = '%', hint, r
   )
 }
 
-export default function AimPanel({ aim: full, overall }) {
+export default function AimPanel({ aim: full, overall, openSection }) {
   const t = useT(), lang = useLang()
   const [mode, setMode] = useState('first')
   const [wc, setWc] = useState(null)
+  const [driftIdx, setDriftIdx] = useState(0)
   if (!full || !full.engagements) return <div className="empty">{t('Not enough shooting data yet')}</div>
   const classes = full.classes || {}
   const main = (full.weapon_mix || []).filter((w) => classes[w.wclass]).sort((a, b) => b.fights - a.fights)
@@ -242,6 +243,72 @@ export default function AimPanel({ aim: full, overall }) {
           </ResponsiveContainer>
         </div>
       </div>
+
+      <details className="card" style={{ marginTop: 14 }} open={openSection === 'recoil'}>
+        <summary style={{ cursor: 'pointer', fontWeight: 750 }}>
+          <Icon name="bullets" color="var(--accent)" style={{ marginRight: 8 }} />
+          {t('Per-Weapon Spray Recoil Drift (Bullets 1–10)')}
+          {(full.recoil_drift || []).length > 0 && <span className="muted" style={{ fontSize: '.78rem', marginLeft: 8 }}>({full.recoil_drift.length} {t('weapons')})</span>}
+        </summary>
+        {!(full.recoil_drift || []).length ? (
+          <div className="muted" style={{ marginTop: 10, fontSize: '.84rem' }}>{t('Spray at least 15 bullets on an automatic weapon to chart your median recoil path.')}</div>
+        ) : (() => {
+          const drifts = full.recoil_drift
+          const d = drifts[Math.min(driftIdx, drifts.length - 1)]
+          const pts = d.points || []
+          const poly = pts.map((p) => `${p.h_off},${-p.v_off}`).join(' ')
+          const msg = zh ? d.summary_zh : d.summary_en
+          return (
+            <div style={{ marginTop: 12 }}>
+              <div className="filters" style={{ marginBottom: 10 }}>
+                {drifts.map((x, i) => (
+                  <button key={x.weapon} className={`pill ${i === Math.min(driftIdx, drifts.length - 1) ? 'on' : ''}`} onClick={() => setDriftIdx(i)}>
+                    {weaponName(x.weapon)} <span className="muted">({x.bullets})</span>
+                  </button>
+                ))}
+              </div>
+              {msg && <div className="ins" style={{ borderLeft: '3px solid var(--accent)', marginBottom: 12 }}>{msg}</div>}
+              <div className="grid g2" style={{ alignItems: 'start' }}>
+                <div style={{ textAlign: 'center' }}>
+                  <svg viewBox="-42 -82 84 86" style={{ width: '100%', maxWidth: 340, background: '#0b1019', borderRadius: 14, border: '1px solid var(--line)' }}>
+                    <Body />
+                    <line x1="0" y1="-80" x2="0" y2="2" stroke="rgba(139,149,168,.2)" strokeDasharray="2 2" strokeWidth="0.4" />
+                    {pts.length > 1 && <polyline fill="none" stroke="rgba(255,138,61,.7)" strokeWidth="0.9" points={poly} />}
+                    {pts.map((p) => {
+                      const col = p.hit_pct >= 30 ? '#51cf66' : p.hit_pct >= 15 ? '#ffd43b' : '#ff6b6b'
+                      return (
+                        <g key={p.idx}>
+                          <circle cx={p.h_off} cy={-p.v_off} r="2.2" fill={col} stroke="#0b1019" strokeWidth="0.45" />
+                          <text x={p.h_off} y={-p.v_off + 0.9} fontSize="2.3" fontWeight="700" fill="#0b1019" textAnchor="middle">{p.idx}</text>
+                        </g>
+                      )
+                    })}
+                  </svg>
+                  <div className="legend" style={{ marginTop: 6, justifyContent: 'center' }}>
+                    <span><i style={{ width: 8, height: 8, borderRadius: 8, background: '#51cf66' }} />≥30% hit</span>
+                    <span><i style={{ width: 8, height: 8, borderRadius: 8, background: '#ffd43b' }} />15–29%</span>
+                    <span><i style={{ width: 8, height: 8, borderRadius: 8, background: '#ff6b6b' }} />&lt;15%</span>
+                  </div>
+                </div>
+                <table className="tb">
+                  <thead><tr><th>#</th><th>{t('Height')}</th><th>{t('Horiz')}</th><th>{t('Hit %')}</th><th>n</th></tr></thead>
+                  <tbody>
+                    {pts.map((p) => (
+                      <tr key={p.idx}>
+                        <td><b>{p.idx}</b></td>
+                        <td>{fmt(p.v_off)}</td>
+                        <td>{p.h_off >= 0 ? `+${fmt(p.h_off)}` : fmt(p.h_off)}</td>
+                        <td className={p.hit_pct >= 28 ? 'good' : p.hit_pct < 15 ? 'bad' : ''}>{fmt(p.hit_pct)}%</td>
+                        <td className="muted">{p.count}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )
+        })()}
+      </details>
     </div>
   )
 }

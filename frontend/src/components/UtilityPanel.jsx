@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
+import LineupAtlas from './LineupAtlas'
 import Place from './Place'
 import SortTable from './SortTable'
 import { fmt, mapName, sideChip, Spinner } from './ui'
@@ -62,7 +63,7 @@ function ThrowList({ title, icon, color, rows, empty }) {
   )
 }
 
-export default function UtilityPanel({ sid, maps, last, tick }) {
+export default function UtilityPanel({ sid, maps, last, tick, openSection }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
   const [u, setU] = useState(null)
   useEffect(() => {
@@ -156,6 +157,15 @@ export default function UtilityPanel({ sid, maps, last, tick }) {
         <ThrowList title={t('Top impactful grenades')} icon="trophy-cup" color="var(--good)" rows={u.top_throws} empty={t('Nothing flagged')} />
         <ThrowList title={t('Wasted or team-flash throws')} icon="dead-head" color="var(--bad)" rows={u.worst_throws} empty={t('Nothing flagged')} />
       </div>
+
+      <details className="card" style={{ marginTop: 14 }} open={openSection === 'atlas'}>
+        <summary style={{ cursor: 'pointer', fontWeight: 750 }}>
+          <Icon name="treasure-map" color="var(--accent)" style={{ marginRight: 8 }} />
+          {t('Interactive Grenade Lineup Atlas')}
+          {(u.trajectories || []).length > 0 && <span className="muted" style={{ fontSize: '.78rem', marginLeft: 8 }}>({u.trajectories.length})</span>}
+        </summary>
+        <LineupAtlas trajectories={u.trajectories || []} />
+      </details>
     </div>
   )
 }

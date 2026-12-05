@@ -18,7 +18,7 @@ function parseUtil(str) {
   return out
 }
 
-export default function Replay({ matchId, map, round, focus, rounds, setRound, initialTime = null }) {
+export default function Replay({ matchId, map, round, focus, rounds = [], setRound, initialTime = null, compact = false, loopStart = null, loopEnd = null }) {
   const t = useT()
   const ref = useRef()
   const initAppliedRef = useRef(null)
@@ -26,22 +26,32 @@ export default function Replay({ matchId, map, round, focus, rounds, setRound, i
   const [err, setErr] = useState(null)
   const [pos, setPos] = useState(0)          // seconds (relative to freeze end)
   const [playing, setPlaying] = useState(false)
-  const [speed, setSpeed] = useState(2)
-  const bg = useMapBackground(map, matchId)
-  const S = 720
+  const [speed, setSpeed] = useState(compact ? 1 : 2)
+  const [showAudio, setShowAudio] = useState(true)
+  const [floor, setFloor] = useState('upper')
+  const bg = useMapBackground(map, matchId, floor === 'lower')
+  const S = compact ? 540 : 720
 
   useEffect(() => {
     setData(null); setErr(null); setPlaying(false)
     api.replay(matchId, round).then((d) => {
       setData(d)
       const tmin = d.t[0] ?? 0, tmax = d.t[d.t.length - 1] ?? 0
-      const applyInit = initialTime != null && !Number.isNaN(initialTime) && initAppliedRef.current !== initialTime
+      const lo = loopStart != null ? Math.max(tmin, loopStart) : tmin
+      const applyInit = loopStart == null && initialTime != null && !Number.isNaN(initialTime) && initAppliedRef.current !== initialTime
       if (applyInit) initAppliedRef.current = initialTime
-      const start = applyInit ? Math.max(tmin, Math.min(tmax, initialTime - 2.5)) : tmin
+      const start = loopStart != null ? lo : applyInit ? Math.max(tmin, Math.min(tmax, initialTime - 2.5)) : tmin
+      if (d.meta?.lower_z != null && focus && d.tracks?.[focus]) {
+        const sf = d.tracks[focus].find((f) => f && f[4])
+        if (sf && sf[12] != null && sf[12] <= d.meta.lower_z) setFloor('lower')
+        else setFloor('upper')
+      } else {
+        setFloor('upper')
+      }
       setPos(start)
       setPlaying(true)
     }).catch((e) => setErr(String(e)))
-  }, [matchId, round])
+  }, [matchId, round, loopStart, loopEnd])
 
   useEffect(() => {
     if (!data || initialTime == null || Number.isNaN(initialTime) || initAppliedRef.current === initialTime) return
@@ -74,18 +84,25 @@ export default function Replay({ matchId, map, round, focus, rounds, setRound, i
   useEffect(() => {
     if (!playing || !data) return
     let raf, prev = performance.now()
+    const tmin = data.t[0] ?? 0, tmax = data.t[data.t.length - 1] ?? 0
+    const lo = loopStart != null ? Math.max(tmin, loopStart) : tmin
+    const hi = loopEnd != null ? Math.min(tmax, loopEnd) : tmax
     const step = (now) => {
       const dt = (now - prev) / 1000; prev = now
       setPos((p) => {
         const n = p + dt * speed
-        if (n >= data.t[data.t.length - 1]) { setPlaying(false); return data.t[data.t.length - 1] }
+        if (n >= hi) {
+          if (loopStart != null && loopEnd != null) return lo
+          setPlaying(false)
+          return hi
+        }
         return n
       })
       raf = requestAnimationFrame(step)
     }
     raf = requestAnimationFrame(step)
     return () => cancelAnimationFrame(raf)
-  }, [playing, speed, data])
+  }, [playing, speed, data, loopStart, loopEnd])
 
   useEffect(() => {
     const cv = ref.current
@@ -134,6 +151,21 @@ export default function Replay({ matchId, map, round, focus, rounds, setRound, i
       const x = f0[0] + ((f1?.[0] ?? f0[0]) - f0[0]) * a, y = f0[1] + ((f1?.[1] ?? f0[1]) - f0[1]) * a
       const q = P(x, y); if (!q) continue
       const yaw = (f0[2] * Math.PI) / 180
+      const hasLz = meta?.lower_z != null && f0[12] != null
+      const onLower = hasLz ? f0[12] <= meta.lower_z : false
+      const diffFloor = hasLz && ((floor === 'lower') !== onLower)
+      ctx.save()
+      if (diffFloor) ctx.globalAlpha = 0.32
+      // footstep audio radius ring (audible ~1050u when moving fast)
+      if (showAudio && (f0[13] || 0) >= 150) {
+        const ar = (1050 / meta.scale) * k
+        ctx.save()
+        ctx.setLineDash([4, 4])
+        ctx.strokeStyle = p.side === 'T' ? 'rgba(232,176,75,.38)' : 'rgba(92,157,237,.38)'
+        ctx.lineWidth = 1.1
+        ctx.beginPath(); ctx.arc(q[0], q[1], ar, 0, 7); ctx.stroke()
+        ctx.restore()
+      }
       // subtle FOV vision cone
       ctx.fillStyle = p.side === 'T' ? 'rgba(232,176,75,.11)' : 'rgba(92,157,237,.11)'
       ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.arc(q[0], q[1], 78, -yaw - 0.45, -yaw + 0.45); ctx.closePath(); ctx.fill()
@@ -160,11 +192,12 @@ export default function Replay({ matchId, map, round, focus, rounds, setRound, i
       ctx.fillStyle = hp > 50 ? '#51cf66' : hp > 20 ? '#ffd43b' : '#ff6b6b'
       ctx.fillRect(q[0] - 11, q[1] + rDot + 3, 22 * (hp / 100), 3)
       ctx.font = `${isMe ? 700 : 500} 11px Inter, sans-serif`; ctx.fillStyle = isMe ? '#fff' : 'rgba(232,235,242,.85)'
-      ctx.fillText((p.name || '').slice(0, 12), q[0] + 10, q[1] - 8)
+      ctx.fillText(`${diffFloor ? (onLower ? '▼' : '▲') : ''}${(p.name || '').slice(0, 12)}`, q[0] + 10, q[1] - 8)
+      ctx.restore()
     }
     ctx.font = '700 15px Inter, sans-serif'; ctx.fillStyle = '#fff'
     ctx.fillText(`${t('Round')} ${data.round} · ${pos < 0 ? t('Freeze time') : `${pos.toFixed(1)}s`}`, 14, 24)
-  }, [data, bg, pos])
+  }, [data, bg, pos, showAudio, floor])
 
   if (err) return <div className="empty">{err}</div>
   if (!data || !bg.ready) return <Spinner />
@@ -186,13 +219,22 @@ export default function Replay({ matchId, map, round, focus, rounds, setRound, i
         <div className="row wrap" style={{ marginTop: 8, gap: 8 }}>
           {myDeath && <button className="btn small" onClick={() => jumpTo(myDeath.t - 2.5)}>{t('Jump to my death')} ({myDeath.t.toFixed(0)}s)</button>}
           {data.bomb && <button className="btn small" onClick={() => jumpTo(data.bomb.t - 2)}>{t('Jump to plant')} ({data.bomb.t.toFixed(0)}s)</button>}
+          <button className={`pill ${showAudio ? 'on' : ''}`} onClick={() => setShowAudio((v) => !v)}>{t('Audio rings')}</button>
+          {data.meta?.lower_z != null && (
+            <span className="seg">
+              <button className={floor === 'upper' ? 'on' : ''} onClick={() => setFloor('upper')}>{t('Upper')}</button>
+              <button className={floor === 'lower' ? 'on' : ''} onClick={() => setFloor('lower')}>{t('Lower')}</button>
+            </span>
+          )}
           <span className="muted" style={{ fontSize: '.74rem', marginLeft: 'auto' }}>{t('replay_keys')}</span>
         </div>
-        <div className="rstrip" style={{ marginTop: 10 }}>
-          {rounds.map((r) => (
-            <div key={r.round} className="rbox" onClick={() => setRound(r.round)}
-              style={{ borderColor: r.round === round ? '#fff' : r.focus_won === false ? 'rgba(255,107,107,.5)' : r.focus_won ? 'rgba(81,207,102,.5)' : '#2a3550', background: r.round === round ? 'rgba(255,138,61,.25)' : 'transparent', width: 30, height: 30 }}>{r.round}</div>))}
-        </div>
+        {!compact && (
+          <div className="rstrip" style={{ marginTop: 10 }}>
+            {rounds.map((r) => (
+              <div key={r.round} className="rbox" onClick={() => setRound(r.round)}
+                style={{ borderColor: r.round === round ? '#fff' : r.focus_won === false ? 'rgba(255,107,107,.5)' : r.focus_won ? 'rgba(81,207,102,.5)' : '#2a3550', background: r.round === round ? 'rgba(255,138,61,.25)' : 'transparent', width: 30, height: 30 }}>{r.round}</div>))}
+          </div>
+        )}
       </div>
       <div className="side">
         {['T', 'CT'].map((s) => (

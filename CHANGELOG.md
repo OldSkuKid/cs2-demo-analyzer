@@ -4,6 +4,22 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.8.0] - 2026-12-05
+
+### Added
+- **Interactive Goal-Oriented Feature Guide (`FeatureGuide.jsx` + `?` button / `Ctrl+K`):** Slide-over goal-based navigation guide linking directly (with auto-expanding `?open=` sections) to every deep analytics tool while keeping default views calm and uncluttered.
+- **Lineup Trajectory Atlas (`playbook.py` `throw_x`/`throw_y` + `LineupAtlas.jsx`):** Reconstructs origin-to-landing throw vectors across grenades (`smoke`/`flash`/`molotov`/`he`), filterable by map/side/type/effective, with interactive radar inspection and 1-click replay jumps.
+- **Per-Weapon Spray Recoil Drift (`aim.py` `recoil_drift` + `AimPanel.jsx`):** Charts median `h_off`/`v_off` bullet placement and hit rate for bullets `1..10` across your top automatic weapons against the standing target silhouette, with bilingual mid-spray diagnostics (`bullets 4..8`).
+- **1vX Clutch & Retake Anatomy (`history.py` schema v5 `clutches` table + `economy.py` `clutch_anatomy` + `EconomyPanel.jsx`):** Breaks down clutch conversion rates by opponents remaining (`1v1`, `1v2`, `1v3+`) vs lobby, by bomb context (`T post-plant`, `CT retake`, `Pre-plant`), and lists replay links to clutch rounds.
+- **Match Team Economy Timeline & Unused Utility on Death (`economy.py` `match_economy_timeline` + `report.py` + `MatchEconomyChart.jsx`):** Plots per-round T vs CT equipment curves, flags risky force buys against full-bought opponents (`bad_force_t`/`bad_force_ct`), and shows average unthrown utility `$` remaining on death per player.
+- **Rank Target Benchmarks & Friend Radar PK (`ratings.py` + `RatingsPanel.jsx`):** Compare your 5-Pillar Radar against Premier 10K / PW B+, Premier 15K / PW A, FACEIT Lv10 / PW S benchmarks, or any tracked/played player in your database.
+- **Film Room 8s Loop Mini-Replay (`MiniReplayModal.jsx` + `CoachHub.jsx`):** Preview 8-second looping mistake clips vs your own Gold-Standard rounds inline inside the Personal Coach Hub without leaving the page.
+- **2D Replay Footstep Audio Rings & Multi-Level Radar (`server.py` 14-field tracks + `Replay.jsx` + `MapCanvas.jsx`):** Renders ~1050 u audible footstep rings when `speed >= 150 u/s` and adds automatic/manual Upper/Lower radar floor switching (`de_nuke` `lower_z`) with vertical opacity/arrow indicators.
+- **Post-Match Companion Digest & Shareable Player Card PNG (`GET /api/digest/{steamid}`, `App.jsx`, `PlayerCardExport.js`):** Auto-shows a bottom-right digest toast when a new demo finishes importing (with match result, HLTV 3.0, and active mission pass/fail), plus 1-click `1200x630` PNG Player Card export in Coach Hub and Ratings.
+
+### Changed
+- **FastAPI `lifespan` & Schema v5:** Migrated `@app.on_event("startup")` to FastAPI `@asynccontextmanager lifespan`, and bumped DuckDB `SCHEMA_VERSION` to `"5"` (`throw_x`/`throw_y` columns on `utility` + `clutches` table).
+
 ## [1.7.0] - 2026-12-05
 
 ### Added

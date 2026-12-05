@@ -6,6 +6,7 @@ import math
 import threading
 import webbrowser
 from collections import OrderedDict
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import numpy as np
@@ -27,11 +28,21 @@ from .report import analyze, build_base_report, materialize_report
 WEB_DIR = Path(__file__).with_name("web")
 ICONS = json.loads((Path(__file__).with_name("assets") / "game_icons.json").read_text(encoding="utf-8"))
 
-app = FastAPI(title="CS2 Demo Analyzer", version=__version__)
 db = history.connect()
 importer = Importer(db)
 _cache: OrderedDict = OrderedDict()
 _cache_lock = threading.Lock()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    prune_old_cache()
+    maps.ensure_assets_async()
+    importer.start(settings()["demo_dir"])
+    yield
+
+
+app = FastAPI(title="CS2 Demo Analyzer", version=__version__, lifespan=lifespan)
 
 
 def _clean(o):
@@ -392,23 +403,39 @@ def replay(match_id: str, rnd: int):
     has_hud = "armor" in sub.columns
     has_fl = "flash_duration" in sub.columns
     has_util = "util" in sub.columns
+    has_z = "Z" in sub.columns
     for sid, g in sub.groupby("steamid"):
-        arr = [[None] * 12 for _ in ticks]
+        g = g.sort_values("tick")
+        arr = [None] * len(ticks)
         arm_s = g["armor"] if has_hud else [0] * len(g)
         hlm_s = g["helmet"] if has_hud else [False] * len(g)
         def_s = g["defuser"] if has_hud else [False] * len(g)
         bal_s = g["balance"] if has_hud else [0] * len(g)
         fl_s = g["flash_duration"] if has_fl else [0.0] * len(g)
         ut_s = g["util"] if has_util else [""] * len(g)
-        for t, x, y, yaw, hp, alive, w, arm, hlm, dfu, bal, fls, utl in zip(
-            g["tick"], g["X"], g["Y"], g["yaw"], g["health"], g["is_alive"], g["weapon"],
+        z_s = g["Z"] if has_z else [0.0] * len(g)
+        px_prev = py_prev = pt_prev = None
+        for t, x, y, z, yaw, hp, alive, w, arm, hlm, dfu, bal, fls, utl in zip(
+            g["tick"], g["X"], g["Y"], z_s, g["yaw"], g["health"], g["is_alive"], g["weapon"],
             arm_s, hlm_s, def_s, bal_s, fl_s, ut_s,
         ):
+            if pd.isna(x) or pd.isna(y):
+                continue
+            xf, yf = float(x), float(y)
+            alive_b = False if pd.isna(alive) else bool(alive)
+            spd = 0.0
+            if alive_b and px_prev is not None and pt_prev is not None and t > pt_prev:
+                dt_s = (int(t) - int(pt_prev)) / max(1.0, float(tr))
+                dxy = math.hypot(xf - px_prev, yf - py_prev)
+                if 0 < dt_s <= 0.5 and dxy < 300:
+                    spd = round(dxy / dt_s, 0)
+            px_prev, py_prev, pt_prev = (xf, yf, int(t)) if alive_b else (None, None, None)
             arr[idx[t]] = [
-                round(float(x), 1), round(float(y), 1), round(float(yaw)),
-                int(hp), bool(alive), str(w),
-                int(arm), bool(hlm), bool(dfu), int(bal),
-                round(float(fls), 2), str(utl or ""),
+                round(xf, 1), round(yf, 1), 0 if pd.isna(yaw) else round(float(yaw)),
+                0 if pd.isna(hp) else int(hp), alive_b, "" if pd.isna(w) else str(w),
+                0 if pd.isna(arm) else int(arm), False if pd.isna(hlm) else bool(hlm), False if pd.isna(dfu) else bool(dfu), 0 if pd.isna(bal) else int(bal),
+                0.0 if pd.isna(fls) else round(float(fls), 2), "" if pd.isna(utl) else str(utl),
+                0.0 if pd.isna(z) else round(float(z), 0), spd,
             ]
         tracks[sid] = arr
     fe = int(r["freeze_end_tick"])
@@ -449,7 +476,9 @@ def replay(match_id: str, rnd: int):
     if len(pl):
         b = pl.iloc[0]
         bomb = {"t": round(float(b["t"]), 2), "x": b.get("user_X"), "y": b.get("user_Y"), "site": b.get("user_last_place_name")}
-    return J({"round": rnd, "map": data.map_name, "meta": maps.meta(data.map_name), "tickrate": tr, "frame_ticks": [int(t) for t in ticks],
+    return J({"round": rnd, "map": data.map_name,
+              "meta": {**maps.meta(data.map_name), "has_lower": bool(maps.radar_file(data.map_name, lower=True))},
+              "tickrate": tr, "frame_ticks": [int(t) for t in ticks],
               "t": [tsec(t) for t in ticks], "players": plist, "tracks": tracks, "kills": kills, "nades": nades, "bomb": bomb,
               "winner": r["winner"], "reason": r["reason"]})
 
@@ -524,6 +553,42 @@ def icons():
                     headers={"Cache-Control": "max-age=86400"})
 
 
+@app.get("/api/digest/{steamid}")
+def digest_ep(steamid: str):
+    """Latest match companion digest + active mission pass/fail status."""
+    from . import coach, ratings
+    h = history.player_history(db, steamid)
+    if h.empty:
+        return J({"match": None, "mission": None})
+    last_row = h.sort_values("played_at").iloc[-1]
+    mid = str(last_row["match_id"])
+    mr = db.q("SELECT wins_t, wins_ct FROM matches WHERE match_id = ?", [mid])
+    wt = int(mr["wins_t"].iloc[0]) if len(mr) else 0
+    wc = int(mr["wins_ct"].iloc[0]) if len(mr) else 0
+    rat_1 = ratings.player_ratings(db, steamid, last_n=1)
+    ms = coach.evaluate_missions(db, steamid)
+    act = next((m for m in ms if m.get("status") == "active"), None)
+    m_digest = None
+    if act:
+        chk = next((c for c in act.get("checks", []) if c["match_id"] == mid), None)
+        m_digest = {
+            "id": act["id"], "title": act["title"], "title_zh": act["title_zh"],
+            "passed_count": act["passed_count"], "checked_count": act["checked_count"],
+            "passed_latest": chk["passed"] if chk else None,
+            "latest_val": chk["val"] if chk else None, "unit": act["unit"],
+        }
+    return J({
+        "match": {
+            "match_id": mid, "map": last_row["map"], "played_at": str(last_row["played_at"])[:16],
+            "wins_t": wt, "wins_ct": wc, "match_result": last_row["match_result"],
+            "kills": int(last_row["kills"]), "deaths": int(last_row["deaths"]),
+            "adr": round(float(last_row["adr"]), 1), "rating": round(float(last_row["rating"]), 2) if pd.notna(last_row["rating"]) else None,
+            "rating_3": rat_1.get("rating_3"), "leetify": rat_1.get("leetify"), "rws": rat_1.get("rws"),
+        },
+        "mission": m_digest,
+    })
+
+
 # ------------------------------------------------------------------ front end
 if WEB_DIR.exists():
     app.mount("/assets", StaticFiles(directory=WEB_DIR / "assets"), name="assets")
@@ -534,13 +599,6 @@ if WEB_DIR.exists():
         if path and f.is_file():
             return FileResponse(f)
         return FileResponse(WEB_DIR / "index.html")
-
-
-@app.on_event("startup")
-def _startup():
-    prune_old_cache()
-    maps.ensure_assets_async()
-    importer.start(settings()["demo_dir"])
 
 
 def main(host="127.0.0.1", port=8765, open_browser=True):

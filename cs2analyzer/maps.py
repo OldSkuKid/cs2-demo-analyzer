@@ -52,6 +52,23 @@ def asset_status() -> dict:
     return {"radars": _awpy_local() is not None, **_dl_state}
 
 
+def _lower_z(md: dict, map_name: str):
+    """Extract upper/lower radar altitude split from awpy metadata or builtin table."""
+    vs = md.get("verticalsections") or {}
+    low = vs.get("lower") if isinstance(vs, dict) else None
+    raw = (low.get("AltitudeMax") if isinstance(low, dict) else None)
+    if raw is None:
+        raw = md.get("lower_level_max_units")
+    if raw is not None:
+        try:
+            v = float(raw)
+            return int(v) if v.is_integer() else v
+        except (TypeError, ValueError):
+            pass
+    b = BUILTIN.get(map_name)
+    return b[3] if b else None
+
+
 def meta(map_name: str) -> dict:
     ad = _awpy_local()
     if ad is not None:
@@ -60,7 +77,7 @@ def meta(map_name: str) -> dict:
             if md:
                 rp = ad.radar_path(map_name)
                 return {"map": map_name, "pos_x": md["pos_x"], "pos_y": md["pos_y"], "scale": md["scale"],
-                        "lower_z": md.get("lower_level_max_units"), "radar": Path(rp).exists(), "size": 1024}
+                        "lower_z": _lower_z(md, map_name), "radar": Path(rp).exists(), "size": 1024}
         except Exception:
             pass
     b = BUILTIN.get(map_name)

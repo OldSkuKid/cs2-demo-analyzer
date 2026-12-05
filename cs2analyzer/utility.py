@@ -440,7 +440,24 @@ def utility_summary(db: DB, steamid: str, maps: list[str] | None = None, last_n:
             }
         me["top_throws"] = [_fmt_throw(r) for r in top_df.itertuples(index=False)]
         me["worst_throws"] = [_fmt_throw(r) for r in bad_df.itertuples(index=False)]
+        if "throw_x" in me_df.columns:
+            tr_df = me_df[me_df["throw_x"].notna() & me_df["throw_y"].notna() & me_df["x"].notna() & me_df["y"].notna()]
+            trajs = []
+            for r in tr_df.tail(140).itertuples(index=False):
+                eff = bool((r.enemies_blinded or 0) > 0 or (r.enemy_dmg or 0) > 0 or (r.type == "smoke" and not bool(r.wasted)))
+                trajs.append({
+                    "match_id": r.match_id, "map": r.map, "round": int(r.round), "t": round(float(r.t), 1),
+                    "side": r.side, "type": r.type,
+                    "throw_x": float(r.throw_x), "throw_y": float(r.throw_y), "x": float(r.x), "y": float(r.y),
+                    "place": r.place, "effective": eff, "wasted": bool(r.wasted),
+                    "enemy_dmg": int(r.enemy_dmg or 0), "enemy_blind_s": round(float(r.enemy_blind_s or 0), 1),
+                    "team_blind_s": round(float(r.team_blind_s or 0), 1),
+                })
+            me["trajectories"] = trajs
+        else:
+            me["trajectories"] = []
     else:
         me["top_throws"] = []
         me["worst_throws"] = []
+        me["trajectories"] = []
     return me

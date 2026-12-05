@@ -104,4 +104,9 @@ export const TIPS = {
   KAST: ['Kill / Assist / Survival / Traded rounds sub-rating.', '回合有效參與率（擊殺／助攻／存活／被補槍）細項分數。'],
   'Multi-kills': ['Multi-kill burst impact (2K–5K rounds).', '單回合多殺（雙殺～五殺）爆發力細項分數。'],
   'Round Swing': ['Average win-probability added per round centered at 1.00.', '每回合為隊伍增加的平均勝率貢獻分數（1.00 為基準）。'],
+  'Risky Force Buys': ['Rounds where your team force-bought into a full-bought opponent and lost.', '我方強起對上敵方長槍且輸掉的回合，常用於檢討不該強起的節奏。'],
+  'Avg Unused Utility Left on Death': ['Average dollar value of unthrown grenades still in your inventory when killed.', '陣亡當下身上還沒丟出的道具平均總金額；太高代表常帶包道具白給。'],
+  '1vX Clutch & Retake Anatomy': ['Breaks down clutch conversions by opponent count (1v1/1v2/1v3+) and post-plant vs CT retake context.', '依殘局對手人數（1v1/1v2/1v3+）與 T 下包守包／CT 回防拆解轉換成功率。'],
+  'Per-Weapon Spray Recoil Drift (Bullets 1–10)': ['Median bullet placement relative to the standing target across bullets 1 to 10 in automatic sprays.', '檢視前 10 發連射中位數彈著高度與左右偏移，定位掃射失準原因。'],
+  'Audio rings': ['Draws ~1050u audible footstep rings around fast-moving players (speed ≥ 150u/s) in 2D replay.', '在 2D 復盤中顯示高速移動玩家的腳步聲聽音半徑（約 1050 單位），判斷是否暴露位置。'],
 }
