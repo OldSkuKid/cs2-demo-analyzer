@@ -39,7 +39,9 @@ _cache_lock = threading.Lock()
 async def lifespan(app: FastAPI):
     prune_old_cache()
     maps.ensure_assets_async()
-    importer.start(settings()["demo_dir"])
+    importer.on_finish.append(_warm_async)
+    if not importer.start(settings()["demo_dir"]):
+        _warm_async()
     yield
 
 
@@ -79,6 +81,27 @@ def _cached(key: tuple, fn):
                 _api_cache.popitem(last=False)
             _inflight_locks.pop(full, None)
         return val
+
+
+def _me():
+    s = settings()
+    return (s.get("my_steamid") or "").strip() or history.find_steamid(db, s["my_name"])
+
+
+def _warm():
+    """Work out your own overview, ratings and coach page in the background, so the first page opens at once."""
+    try:
+        me = _me()
+        if not me:
+            return
+        _cached(("overview", me, (), None), lambda: player_overview(db, me, None, None))
+        _get_coach(me, None, None)
+    except Exception:
+        pass
+
+
+def _warm_async():
+    threading.Thread(target=_warm, daemon=True).start()
 
 
 def _get_ratings(steamid: str, ms, last: int | None):
@@ -168,7 +191,7 @@ def state():
     pub = dict(s)
     has_key = bool((pub.pop("ai_api_key", "") or "").strip())
     pub["ai_has_key"] = has_key
-    me = (s.get("my_steamid") or "").strip() or history.find_steamid(db, s["my_name"])
+    me = _me()
     me_name = None
     if me:
         r = db.q("""SELECT arg_max(pm.name, m.played_at) AS name FROM player_matches pm
@@ -188,8 +211,8 @@ def set_settings(body: SettingsIn):
     if body.clear_ai_key:
         upd["ai_api_key"] = ""
     save_settings(**upd)
-    if body.demo_dir:
-        importer.start(body.demo_dir)
+    if not (body.demo_dir and importer.start(body.demo_dir)):
+        _warm_async()      # your account may have changed
     return state()
 
 

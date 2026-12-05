@@ -2,6 +2,9 @@
 mistake patterns, shooting discipline, and auto-generated takeaways (en + zh)."""
 from __future__ import annotations
 
+import threading
+from collections import OrderedDict
+
 import pandas as pd
 
 from .callouts import name as callout
@@ -163,7 +166,23 @@ def player_overview(db: DB, steamid: str, maps: list[str] | None = None, last_n:
     return ov
 
 
+_aim_cache: OrderedDict = OrderedDict()
+_aim_lock = threading.Lock()
+
+
 def aim_overview(db: DB, steamid: str, mids: list, w: str, rounds: int) -> dict:
+    """Shared by the overview and the ratings, which ask for the same numbers at the same time on page load."""
+    key = (id(db), getattr(db, "version", 0), steamid, tuple(mids), w, rounds)
+    with _aim_lock:         # one at a time: the second caller then gets the first one's result
+        if key not in _aim_cache:
+            _aim_cache[key] = _aim_overview(db, steamid, mids, w, rounds)
+            while len(_aim_cache) > 32:
+                _aim_cache.popitem(last=False)
+        _aim_cache.move_to_end(key)
+        return _aim_cache[key]
+
+
+def _aim_overview(db: DB, steamid: str, mids: list, w: str, rounds: int) -> dict:
     from .aim import summarize
     bl = db.q(f"SELECT * FROM bullets WHERE {w}")
     bu = db.q(f"SELECT * FROM bursts WHERE {w}")

@@ -838,9 +838,13 @@ def ask_ai_coach(dossier_md: str, question: str, settings: dict, lang: str = "zh
 
     req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        # a local 7B model on a CPU can take a minute or two to answer a long dossier
+        with urllib.request.urlopen(req, timeout=180) as resp:
             body = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.URLError as e:
+    except urllib.error.HTTPError as e:
+        hint = " (check the API key)" if e.code in (401, 403) else " (check the model name)" if e.code == 404 else ""
+        raise RuntimeError(f"AI coach request failed: HTTP {e.code}{hint}") from e
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
         raise RuntimeError(f"AI coach request failed: {e}") from e
 
     if prov == "ollama":
