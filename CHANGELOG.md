@@ -13,6 +13,7 @@ Any version change re-parses demos and re-imports the history automatically on f
 ### Changed
 - Your overview, ratings and coach page are worked out in the background when the app starts and after each import, so the first page opens at once (was about 3 s).
 - The overview and ratings share the aim numbers instead of computing them twice.
+- AI coach chat: waits up to 3 minutes for a local model (was 30 s, too short for a 7B model on a CPU), and says plainly when the API key or model name is wrong instead of failing silently.
 - Import is about 20% faster (19 demos: 201 s → 157 s): per-round roles and positions are computed per player instead of by scanning the whole round each time. Output is identical.
 
 ## [1.8.0] - 2026-12-05
