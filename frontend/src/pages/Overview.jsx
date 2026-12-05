@@ -1,15 +1,19 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import Place from '../components/Place'
 import Icon from '../components/Icon'
 import MapCanvas from '../components/MapCanvas'
+import Place from '../components/Place'
 import SortTable from '../components/SortTable'
-import { Badge, Bar, Empty, fmt, mapName, sevColor, sideChip, Spinner, Stat } from '../components/ui'
+import { Badge, Bar, Empty, fmt, mapName, sideChip, Spinner, Stat } from '../components/ui'
 import { pick, useLang, useT } from '../i18n'
 
+const AICoachDrawer = lazy(() => import('../components/AICoachDrawer'))
 const AimPanel = lazy(() => import('../components/AimPanel'))
+const CheatSheetPanel = lazy(() => import('../components/CheatSheetPanel'))
+const CoachHub = lazy(() => import('../components/CoachHub'))
 const EconomyPanel = lazy(() => import('../components/EconomyPanel'))
+const RatingsPanel = lazy(() => import('../components/RatingsPanel'))
 const SynergyPanel = lazy(() => import('../components/SynergyPanel'))
 const TrendPanel = lazy(() => import('../components/TrendPanel'))
 const UtilityPanel = lazy(() => import('../components/UtilityPanel'))
@@ -21,14 +25,28 @@ const ProgressPanel = lazy(() => import('../components/Habits').then((m) => ({ d
 const PHASES = ['0-15s', '15-30s', '30-45s', '45-60s', '60-90s', '90s+']
 const typeIcon = { timing: 'stopwatch', position: 'treasure-map', mistake: 'dead-head', aim: 'crosshair', decision: 'sword-clash', movement: 'person', utility: 'flash-grenade' }
 
+const PILLARS = [
+  ['coach', 'target-arrows', 'Coach'],
+  ['rating', 'trophy-cup', 'Ratings & Economy'],
+  ['mech', 'crosshair', 'Mechanics'],
+  ['tactics', 'treasure-map', 'Maps & Tactics'],
+  ['team', 'backup', 'Team & Matchups'],
+]
+
+const SUBS = {
+  rating: [['ratings', 'Ratings & Radar'], ['eco', 'Economy & impact'], ['prog', 'Progress']],
+  mech: [['aim', 'Aim & movement'], ['fights', 'Habits'], ['die', 'Deaths & Mistakes']],
+  tactics: [['cheat', 'Pre-Queue Cheat Sheet'], ['util', 'Utility'], ['maps', 'Maps'], ['play', 'Playbook']],
+}
+
 export function Insight({ ins, lang }) {
   const t = useT()
   const sev = ins.severity
   return (
-    <div className="ins" style={{ borderLeft: `3px solid ${sevColor[sev] || '#5c9ded'}` }}>
-      <Icon name={typeIcon[ins.type] || 'target-arrows'} size={26} color={sevColor[sev] || '#5c9ded'} />
+    <div className="ins" style={{ borderLeft: `3px solid ${sev === 'high' ? '#ff6b6b' : sev === 'medium' ? '#ffd43b' : sev === 'positive' ? '#51cf66' : '#5c9ded'}` }}>
+      <Icon name={typeIcon[ins.type] || 'target-arrows'} size={26} color={sev === 'high' ? '#ff6b6b' : sev === 'medium' ? '#ffd43b' : sev === 'positive' ? '#51cf66' : '#5c9ded'} />
       <div style={{ flex: 1 }}>
-        <div className="t"><span className="sev" style={{ background: sevColor[sev] || '#5c9ded' }}>{t(sev === 'high' ? 'High' : sev === 'medium' ? 'Medium' : sev === 'positive' ? 'Strength' : 'Low')}</span>
+        <div className="t"><span className="sev" style={{ background: sev === 'high' ? '#ff6b6b' : sev === 'medium' ? '#ffd43b' : sev === 'positive' ? '#51cf66' : '#5c9ded' }}>{t(sev === 'high' ? 'High' : sev === 'medium' ? 'Medium' : sev === 'positive' ? 'Strength' : 'Low')}</span>
           <span className="muted" style={{ fontSize: '.78rem', fontWeight: 600 }}>{t(ins.type)}</span></div>
         <div>{pick(lang, ins)}</div>
         {ins.rounds?.length > 0 && <div className="x">{t('Round')}: {ins.rounds.join(', ')}</div>}
@@ -37,7 +55,7 @@ export function Insight({ ins, lang }) {
   )
 }
 
-function Heat({ timing, rounds }) {
+function Heat({ timing }) {
   const t = useT()
   const max = Math.max(1, ...timing.map((c) => c.per100))
   const col = (v) => `rgba(255,${Math.round(150 - 110 * (v / max))},${Math.round(80 - 50 * (v / max))},${0.12 + 0.75 * (v / max)})`
@@ -56,27 +74,49 @@ function Heat({ timing, rounds }) {
 }
 
 export default function Overview({ state, tick }) {
-  const t = useT(), lang = useLang()
+  const t = useT(), lang = useLang(), zh = lang === 'zh'
   const { sid: sidParam } = useParams()
+  const [sp, setSp] = useSearchParams()
   const sid = sidParam || state?.me
   const [maps, setMaps] = useState([])
   const [last, setLast] = useState(0)
   const [ov, setOv] = useState(null)
-  const [tab, setTab] = useState('die')
+  const [rat, setRat] = useState(null)
   const [deathMap, setDeathMap] = useState(null)
   const [side, setSide] = useState('Both')
   const [err, setErr] = useState(null)
+  const [aiOpen, setAiOpen] = useState(false)
+
+  const view = PILLARS.some(([k]) => k === sp.get('view')) ? sp.get('view') : 'coach'
+  const subList = SUBS[view] || []
+  const sub = subList.some(([k]) => k === sp.get('sub')) ? sp.get('sub') : (subList[0]?.[0] || '')
+  const mapParam = sp.get('map') || null
+
+  const setView = (v, s) => {
+    const next = { view: v }
+    const defSub = s || SUBS[v]?.[0]?.[0]
+    if (defSub) next.sub = defSub
+    setSp(next, { replace: true })
+  }
+
   useEffect(() => {
     if (!sid) return
     setErr(null)
-    api.overview(sid, maps.join(','), last || null).then((o) => { setOv(o); if (deathMap && !o.maps?.includes(deathMap)) setDeathMap(null) }).catch((e) => setErr(String(e)))
+    api.overview(sid, maps.join(','), last || null).then((o) => {
+      setOv(o)
+      if (deathMap && !o.maps?.includes(deathMap)) setDeathMap(null)
+    }).catch((e) => setErr(String(e)))
+    api.ratings(sid, maps.join(','), last || null).then(setRat).catch(() => setRat(null))
   }, [sid, maps.join(','), last, tick])
+
+  const needHabits = (view === 'rating' && sub === 'prog') || (view === 'mech' && sub === 'fights') || (view === 'tactics' && sub === 'maps')
   const [habits, setHabits] = useState(null)
   useEffect(() => {
-    if (!sid || !['maps', 'habits', 'progress'].includes(tab)) return
+    if (!sid || !needHabits) return
     setHabits(null)
     api.habits(sid, maps.join(','), last || null).then(setHabits).catch(() => setHabits({ maps: [] }))
-  }, [sid, maps.join(','), last, tick, ['maps', 'habits', 'progress'].includes(tab)])
+  }, [sid, maps.join(','), last, tick, needHabits])
+
   const pts = useMemo(() => (ov?.death_points || []).filter((d) => d.map === deathMap && (side === 'Both' || d.side === side))
     .map((d) => ({ x: d.x, y: d.y, kx: d.killer_x, ky: d.killer_y, line: true, color: d.side === 'T' ? '#e8b04b' : '#5c9ded' })), [ov, deathMap, side])
 
@@ -86,21 +126,32 @@ export default function Overview({ state, tick }) {
   if (err) return <Empty>{err}</Empty>
   if (!ov) return <Spinner />
   if (!ov.matches && !ov.totals) return <Empty>{t('No matches yet')}</Empty>
+
   const T = ov.totals
+  const arch = rat?.archetype
   const toggleMap = (m) => setMaps((x) => (x.includes(m) ? x.filter((y) => y !== m) : [...x, m]))
+
   return (
     <div>
       <div className="hero">
         <div className="muted" style={{ fontWeight: 700, letterSpacing: '.08em', fontSize: '.78rem' }}>{t(sidParam ? 'Player' : 'My overview').toUpperCase()}</div>
         <h1>{ov.name}</h1>
         <div className="sub">
-          <span className="chip">{T.matches} {t('matches')}</span>
-          <span className="chip"><span className="good">{T.wins}W</span> / <span className="bad">{T.losses}L</span></span>
-          <span className="chip">{T.rounds} {t('Rounds')}</span>
-          {ov.maps.map((m) => <span key={m} className="chip">{mapName(m)}</span>)}
-          {ov.aim?.weapon_role && <span className="chip" data-tip={t('role_tip', { p: Math.round((ov.aim.sniper_share || 0) * 100) })} style={{ color: 'var(--accent2)' }}>{t({ awper: 'AWPer', hybrid: 'Rifle + some AWP', rifler: 'Rifler' }[ov.aim.weapon_role])}</span>}
+          {arch?.title && <span className="chip" style={{ borderColor: 'var(--accent)', color: 'var(--accent2)' }}>{zh ? arch.title_zh : arch.title}</span>}
+          <span className="chip">{T.matches} {t('matches')} · <span className="good">{T.wins}W</span> / <span className="bad">{T.losses}L</span></span>
+          {rat?.rating_3 != null && (
+            <button className="chip clickchip" onClick={() => setView('rating', 'ratings')}>HLTV 3.0: <b>{fmt(rat.rating_3, 2)}</b></button>
+          )}
+          {rat?.leetify != null && (
+            <button className="chip clickchip" onClick={() => setView('rating', 'ratings')}>
+              Leetify: <b style={{ color: rat.leetify >= 0 ? 'var(--good)' : 'var(--bad)' }}>{rat.leetify >= 0 ? '+' : ''}{fmt(rat.leetify, 2)}</b>
+            </button>
+          )}
+          {rat?.rws != null && (
+            <button className="chip clickchip" onClick={() => setView('rating', 'ratings')}>RWS: <b>{fmt(rat.rws, 1)}</b></button>
+          )}
         </div>
-        <div className="right"><div className="muted tipme" style={{ fontSize: '.78rem', fontWeight: 700 }}>Rating</div><Badge r={T.rating} /></div>
+        <div className="right"><div className="muted tipme" style={{ fontSize: '.78rem', fontWeight: 700 }}>Rating</div><Badge r={rat?.rating_3 ?? T.rating} /></div>
       </div>
 
       <div className="filters">
@@ -119,106 +170,126 @@ export default function Overview({ state, tick }) {
         <Stat label={t('Clutches')} value={`${T.clutches_won}/${T.clutches_attempted}`} icon="trophy-cup" />
       </div>
 
-      <div className="section"><Icon name="target-arrows" color="var(--accent)" />{t('Key takeaways')}</div>
-      {ov.takeaways?.length ? ov.takeaways.map((k, i) => <Insight key={i} ins={k} lang={lang} />) : <div className="card muted">{t('Nothing flagged')}</div>}
-
-      <div className="tabs" style={{ marginTop: 24, overflowX: 'auto' }}>
-        {[['die', 'death-skull', 'When & where you die'], ['aim', 'crosshair', 'Aim & movement'], ['mist', 'dead-head', 'Mistakes'],
-          ['util', 'flash-grenade', 'Utility'], ['syn', 'backup', 'Synergy'], ['eco', 'two-coins', 'Economy & impact'],
-          ['maps', 'treasure-map', 'Maps'], ['habits', 'sword-clash', 'Habits'], ['playbook', 'radar-sweep', 'Playbook'], ['progress', 'sands-of-time', 'Progress'], ['trend', 'trophy-cup', 'Trend & maps']].map(([k, ic, l]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}><Icon name={ic} size={16} />{t(l)}</button>))}
+      {/* 5 Calm Primary Pillars */}
+      <div className="tabs" style={{ marginTop: 18 }}>
+        {PILLARS.map(([k, ic, l]) => (
+          <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}><Icon name={ic} size={16} />{t(l)}</button>
+        ))}
       </div>
 
-      {tab === 'die' && <>
-        <div className="card">
-          <h3><Icon name="stopwatch" color="var(--accent)" />{t('When you die')}<span className="hint">{t('deaths per 100 rounds')} · {t('Seconds after freeze time')}</span></h3>
-          <Heat timing={ov.timing} />
+      {/* Contextual Sub-pills (only when a pillar has multiple sub-views) */}
+      {subList.length > 0 && (
+        <div className="subpills">
+          {subList.map(([k, l]) => (
+            <button key={k} className={`pill ${sub === k ? 'on' : ''}`} onClick={() => setView(view, k)}>{t(l)}</button>
+          ))}
         </div>
-        <div className="grid g2" style={{ marginTop: 14 }}>
-          <div className="card">
-            <h3><Icon name="treasure-map" color="var(--accent)" />{t('Death map')}
-              <span className="hint row" style={{ gap: 6 }}>
-                <select value={deathMap || ''} onChange={(e) => setDeathMap(e.target.value || null)}><option value="">{t('Choose a map')}</option>{ov.maps.map((m) => <option key={m} value={m}>{mapName(m)}</option>)}</select>
-                <span className="seg">{['Both', 'T', 'CT'].map((s) => <button key={s} className={side === s ? 'on' : ''} onClick={() => setSide(s)}>{s === 'Both' ? t('Both') : s}</button>)}</span>
-              </span></h3>
-            {deathMap ? <MapCanvas map={deathMap} points={pts} heat size={620} />
-              : <div className="empty" style={{ border: '1px dashed var(--line)', borderRadius: 14, padding: 40 }}>
-                  <Icon name="treasure-map" size={40} color="#3a4867" /><div style={{ margin: '10px 0' }}>{t('Pick a map to show where you die')}</div>
-                  <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: 6 }}>{ov.maps.map((m) => <button key={m} className="pill" onClick={() => setDeathMap(m)}>{mapName(m)}</button>)}</div>
-                </div>}
-            <div className="legend" style={{ marginTop: 8 }}><span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#e8b04b' }} />{t('T side')}</span><span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#5c9ded' }} />{t('CT side')}</span><span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#748ffc' }} />{t('Killer position')}</span></div>
-          </div>
-          <div className="card">
-            <h3><Icon name="dead-head" color="var(--bad)" />{t('Where you die')}</h3>
-            <SortTable rows={ov.places} rowKey={(p) => p.map + p.side + p.place} defaultSort="deaths" maxHeight={640}
-              columns={[
-                { key: 'place', label: t('Place'), num: false, render: (p) => <><Place map={p.map} place={p.place} legend={t('death_marks_legend')} marks={(p.spots || []).flatMap(([x, y, kx, ky]) => [...(kx != null ? [{ x: kx, y: ky, color: '#748ffc', r: 2.6 }] : []), { x, y, color: '#ff6b6b', r: 3.2 }])} /> <span className="muted" style={{ fontSize: '.75rem' }}>{mapName(p.map)}</span></> },
-                { key: 'side', label: t('Side'), num: false, render: (p) => sideChip(p.side) },
-                { key: 'deaths', label: t('Deaths') }, { key: 'kills', label: t('Kills') },
-                { key: 'kd', label: 'K/D', cls: (p) => (p.kd < 1 ? 'bad' : 'good'), render: (p) => fmt(p.kd, 2) },
-                { key: 'top_phase', label: t('Usually at'), num: false }, { key: 'avg_t', label: t('Avg time'), render: (p) => `${fmt(p.avg_t)}s` },
-                { key: 'untraded', label: t('Untraded') }]} />
-          </div>
-        </div>
-        <div className="grid g3" style={{ marginTop: 14 }}>
-          <div className="card"><h3><Icon name="backup" color="var(--blue)" />{t('In what situation')}</h3>
-            {ov.situations.map((s) => <div key={s.key} style={{ marginBottom: 10 }}><div className="row between" style={{ fontSize: '.86rem', marginBottom: 4 }}><span>{t({ adv: 'Man advantage', even: 'Even', dis: 'Man disadvantage' }[s.key])}</span><span className="muted">{s.deaths} · {Math.round(s.share * 100)}%</span></div><Bar value={s.share} color={s.key === 'adv' ? '#ff6b6b' : '#5c9ded'} /></div>)}
-            <div className="muted" style={{ fontSize: '.82rem', marginTop: 8 }}>{t('After plant')}: {ov.post_plant_deaths} {t('Deaths')}</div>
-          </div>
-          <div className="card"><h3><Icon name="two-coins" color="#ffd43b" />{t('Economy')}</h3>
-            {ov.buys.map((s) => <div key={s.key} style={{ marginBottom: 10 }}><div className="row between" style={{ fontSize: '.86rem', marginBottom: 4 }}><span>{t({ pistol: 'Pistol round', eco: 'Eco', force: 'Force buy', full: 'Full buy' }[s.key])}</span><span className="muted">{s.deaths} · {Math.round(s.share * 100)}%</span></div><Bar value={s.share} color="#ffd43b" /></div>)}
-          </div>
-          <div className="card"><h3><Icon name="gunshot" color="var(--accent)" />{t('Shooting')}</h3>
-            <SortTable rows={ov.shooting.filter((x) => x.first_shots >= 5)} rowKey={(x) => x.wclass} defaultSort="first_shots"
-              columns={[{ key: 'wclass', label: t('Weapon'), num: false, render: (x) => t(x.wclass) }, { key: 'first_shots', label: t('Fights') },
-                { key: 'moving_pct', label: t('First bullet while moving'), cls: (x) => (x.moving_pct > 30 ? 'bad' : ''), render: (x) => `${fmt(x.moving_pct)}%` },
-                { key: 'first_hit_pct', label: t('First-bullet hit rate'), render: (x) => `${fmt(x.first_hit_pct)}%` }]} />
-          </div>
-        </div>
-      </>}
+      )}
 
       <Suspense fallback={<Spinner />}>
-        {tab === 'aim' && <AimPanel aim={ov.aim} overall />}
-        {tab === 'util' && <UtilityPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
-        {tab === 'syn' && <SynergyPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
-        {tab === 'eco' && <EconomyPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
-        {tab === 'maps' && <MapsPanel h={habits} />}
-        {tab === 'habits' && <EngagePanel h={habits} />}
-        {tab === 'progress' && <ProgressPanel h={habits} />}
-        {tab === 'playbook' && <PlaybookPanel sid={sid} maps={maps.length ? maps : ov.maps} last={last || null} tick={tick} />}
-        {tab === 'trend' && <TrendPanel ov={ov} />}
-      </Suspense>
+        {view === 'coach' && (
+          <CoachHub sid={sid} maps={maps.join(',')} last={last || null} tick={tick}
+            onNavigate={(v, s) => setView(v, s)} onOpenAI={() => setAiOpen(true)} />
+        )}
 
-      {tab === 'mist' && <div className="grid g2">
-        <div className="card">
-          <h3><Icon name="dead-head" color="var(--bad)" />{t('Mistakes')}<span className="hint">{t('of deaths')}</span></h3>
-          {ov.mistakes.map((m) => (
-            <div key={m.tag} style={{ marginBottom: 12 }}>
-              <div className="row between" style={{ fontSize: '.88rem', marginBottom: 4 }}><span>{lang === 'zh' ? m.label_zh : m.label}</span><span className="muted">{m.count} · {Math.round(m.share * 100)}%</span></div>
-              <Bar value={m.share} max={Math.max(...ov.mistakes.map((x) => x.share))} color="#ff6b6b" />
-              <div className="ex" style={{ marginTop: 3 }}>{t('Mistake examples')}: {m.examples.map((e, i) => <span key={i}>{i ? ', ' : ''}<Link to={`/match/${e.match_id}?round=${e.round}${e.t != null ? `&t=${e.t}` : ''}`}>{mapName(e.map)} R{e.round} {fmt(e.t)}s</Link></span>)}</div>
-            </div>))}
-        </div>
-        <div className="card">
-          <h3><Icon name="sands-of-time" color="var(--accent)" />{t('Recurring problems')}</h3>
-          <div className="muted" style={{ fontSize: '.8rem', marginBottom: 8 }}>{t('recurring_rule', { r: ov.recurring.criteria.min_rounds, k: ov.recurring.criteria.min_hits, g: ov.recurring.criteria.min_gap_pct })}</div>
-          {!ov.recurring.items.length && <div className="muted" style={{ padding: '8px 0' }}>{t('No recurring problem clearly above the lobby.')}</div>}
-          {[...ov.recurring.items, ...(ov.recurring.watch || [])].map((r) => {
-            const col = r.severity === 'high' ? '#ff6b6b' : r.severity === 'medium' ? '#ffd43b' : '#6c7a96'
-            return (
-              <div key={r.key} className="ins" style={{ borderLeft: `3px solid ${col}` }}>
-                <div style={{ flex: 1 }}>
-                  <div className="t">
-                    <span className="sev" style={{ background: col }}>{t(r.severity === 'high' ? 'High' : r.severity === 'medium' ? 'Medium' : 'Watch')}</span>
-                    <b style={{ marginLeft: 6 }}>{lang === 'zh' ? r.label_zh : r.label}</b>
-                  </div>
-                  <div style={{ fontSize: '.9rem' }}>{t('recurring_line', { k: r.rounds, n: r.rounds_total, p: Math.round(r.rate * 100), l: Math.round(r.lobby_rate * 100), w: fmt(r.loss_pct), m: r.matches_with, mt: r.matches_total })}</div>
-                  <div className="ex" style={{ marginTop: 3 }}>{t('Mistake examples')}: {r.examples.map((e, i) => <span key={i}>{i ? ', ' : ''}<Link to={`/match/${e.match_id}?round=${e.round}${e.t != null ? `&t=${e.t}` : ''}`}>{mapName(e.map)} R{e.round}{e.t != null ? ` ${fmt(e.t)}s` : ''}</Link></span>)}</div>
-                </div>
-              </div>)
-          })}
-        </div>
-      </div>}
+        {view === 'rating' && sub === 'ratings' && <RatingsPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} prefetched={rat} />}
+        {view === 'rating' && sub === 'eco' && <EconomyPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
+        {view === 'rating' && sub === 'prog' && (
+          <div style={{ display: 'grid', gap: 18 }}>
+            <ProgressPanel h={habits} />
+            <TrendPanel ov={ov} />
+          </div>
+        )}
+
+        {view === 'mech' && sub === 'aim' && <AimPanel aim={ov.aim} overall />}
+        {view === 'mech' && sub === 'fights' && <EngagePanel h={habits} />}
+        {view === 'mech' && sub === 'die' && <>
+          <div className="card">
+            <h3><Icon name="stopwatch" color="var(--accent)" />{t('When you die')}<span className="hint">{t('deaths per 100 rounds')} · {t('Seconds after freeze time')}</span></h3>
+            <Heat timing={ov.timing} />
+          </div>
+          <div className="grid g2" style={{ marginTop: 14 }}>
+            <div className="card">
+              <h3><Icon name="treasure-map" color="var(--accent)" />{t('Death map')}
+                <span className="hint row" style={{ gap: 6 }}>
+                  <select value={deathMap || ''} onChange={(e) => setDeathMap(e.target.value || null)}><option value="">{t('Choose a map')}</option>{ov.maps.map((m) => <option key={m} value={m}>{mapName(m)}</option>)}</select>
+                  <span className="seg">{['Both', 'T', 'CT'].map((s) => <button key={s} className={side === s ? 'on' : ''} onClick={() => setSide(s)}>{s === 'Both' ? t('Both') : s}</button>)}</span>
+                </span></h3>
+              {deathMap ? <MapCanvas map={deathMap} points={pts} heat size={620} />
+                : <div className="empty" style={{ border: '1px dashed var(--line)', borderRadius: 14, padding: 40 }}>
+                    <Icon name="treasure-map" size={40} color="#3a4867" /><div style={{ margin: '10px 0' }}>{t('Pick a map to show where you die')}</div>
+                    <div className="row" style={{ justifyContent: 'center', flexWrap: 'wrap', gap: 6 }}>{ov.maps.map((m) => <button key={m} className="pill" onClick={() => setDeathMap(m)}>{mapName(m)}</button>)}</div>
+                  </div>}
+              <div className="legend" style={{ marginTop: 8 }}><span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#e8b04b' }} />{t('T side')}</span><span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#5c9ded' }} />{t('CT side')}</span><span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#748ffc' }} />{t('Killer position')}</span></div>
+            </div>
+            <div className="card">
+              <h3><Icon name="dead-head" color="var(--bad)" />{t('Where you die')}</h3>
+              <SortTable rows={ov.places} rowKey={(p) => p.map + p.side + p.place} defaultSort="deaths" maxHeight={640}
+                columns={[
+                  { key: 'place', label: t('Place'), num: false, render: (p) => <><Place map={p.map} place={p.place} legend={t('death_marks_legend')} marks={(p.spots || []).flatMap(([x, y, kx, ky]) => [...(kx != null ? [{ x: kx, y: ky, color: '#748ffc', r: 2.6 }] : []), { x, y, color: '#ff6b6b', r: 3.2 }])} /> <span className="muted" style={{ fontSize: '.75rem' }}>{mapName(p.map)}</span></> },
+                  { key: 'side', label: t('Side'), num: false, render: (p) => sideChip(p.side) },
+                  { key: 'deaths', label: t('Deaths') }, { key: 'kills', label: t('Kills') },
+                  { key: 'kd', label: 'K/D', cls: (p) => (p.kd < 1 ? 'bad' : 'good'), render: (p) => fmt(p.kd, 2) },
+                  { key: 'top_phase', label: t('Usually at'), num: false }, { key: 'avg_t', label: t('Avg time'), render: (p) => `${fmt(p.avg_t)}s` },
+                  { key: 'untraded', label: t('Untraded') }]} />
+            </div>
+          </div>
+          <div className="grid g3" style={{ marginTop: 14 }}>
+            <div className="card"><h3><Icon name="backup" color="var(--blue)" />{t('In what situation')}</h3>
+              {ov.situations.map((s) => <div key={s.key} style={{ marginBottom: 10 }}><div className="row between" style={{ fontSize: '.86rem', marginBottom: 4 }}><span>{t({ adv: 'Man advantage', even: 'Even', dis: 'Man disadvantage' }[s.key])}</span><span className="muted">{s.deaths} · {Math.round(s.share * 100)}%</span></div><Bar value={s.share} color={s.key === 'adv' ? '#ff6b6b' : '#5c9ded'} /></div>)}
+              <div className="muted" style={{ fontSize: '.82rem', marginTop: 8 }}>{t('After plant')}: {ov.post_plant_deaths} {t('Deaths')}</div>
+            </div>
+            <div className="card"><h3><Icon name="two-coins" color="#ffd43b" />{t('Economy')}</h3>
+              {ov.buys.map((s) => <div key={s.key} style={{ marginBottom: 10 }}><div className="row between" style={{ fontSize: '.86rem', marginBottom: 4 }}><span>{t({ pistol: 'Pistol round', eco: 'Eco', force: 'Force buy', full: 'Full buy' }[s.key])}</span><span className="muted">{s.deaths} · {Math.round(s.share * 100)}%</span></div><Bar value={s.share} color="#ffd43b" /></div>)}
+            </div>
+            <div className="card"><h3><Icon name="gunshot" color="var(--accent)" />{t('Shooting')}</h3>
+              <SortTable rows={ov.shooting.filter((x) => x.first_shots >= 5)} rowKey={(x) => x.wclass} defaultSort="first_shots"
+                columns={[{ key: 'wclass', label: t('Weapon'), num: false, render: (x) => t(x.wclass) }, { key: 'first_shots', label: t('Fights') },
+                  { key: 'moving_pct', label: t('First bullet while moving'), cls: (x) => (x.moving_pct > 30 ? 'bad' : ''), render: (x) => `${fmt(x.moving_pct)}%` },
+                  { key: 'first_hit_pct', label: t('First-bullet hit rate'), render: (x) => `${fmt(x.first_hit_pct)}%` }]} />
+            </div>
+          </div>
+          <div className="grid g2" style={{ marginTop: 14 }}>
+            <div className="card">
+              <h3><Icon name="dead-head" color="var(--bad)" />{t('Mistakes')}<span className="hint">{t('of deaths')}</span></h3>
+              {ov.mistakes.map((m) => (
+                <div key={m.tag} style={{ marginBottom: 12 }}>
+                  <div className="row between" style={{ fontSize: '.88rem', marginBottom: 4 }}><span>{lang === 'zh' ? m.label_zh : m.label}</span><span className="muted">{m.count} · {Math.round(m.share * 100)}%</span></div>
+                  <Bar value={m.share} max={Math.max(...ov.mistakes.map((x) => x.share))} color="#ff6b6b" />
+                  <div className="ex" style={{ marginTop: 3 }}>{t('Mistake examples')}: {m.examples.map((e, i) => <span key={i}>{i ? ', ' : ''}<Link to={`/match/${e.match_id}?round=${e.round}${e.t != null ? `&t=${e.t}` : ''}`}>{mapName(e.map)} R{e.round} {fmt(e.t)}s</Link></span>)}</div>
+                </div>))}
+            </div>
+            <div className="card">
+              <h3><Icon name="sands-of-time" color="var(--accent)" />{t('Recurring problems')}</h3>
+              <div className="muted" style={{ fontSize: '.8rem', marginBottom: 8 }}>{t('recurring_rule', { r: ov.recurring.criteria.min_rounds, k: ov.recurring.criteria.min_hits, g: ov.recurring.criteria.min_gap_pct })}</div>
+              {!ov.recurring.items.length && <div className="muted" style={{ padding: '8px 0' }}>{t('No recurring problem clearly above the lobby.')}</div>}
+              {[...ov.recurring.items, ...(ov.recurring.watch || [])].map((r) => {
+                const col = r.severity === 'high' ? '#ff6b6b' : r.severity === 'medium' ? '#ffd43b' : '#6c7a96'
+                return (
+                  <div key={r.key} className="ins" style={{ borderLeft: `3px solid ${col}` }}>
+                    <div style={{ flex: 1 }}>
+                      <div className="t">
+                        <span className="sev" style={{ background: col }}>{t(r.severity === 'high' ? 'High' : r.severity === 'medium' ? 'Medium' : 'Watch')}</span>
+                        <b style={{ marginLeft: 6 }}>{lang === 'zh' ? r.label_zh : r.label}</b>
+                      </div>
+                      <div style={{ fontSize: '.9rem' }}>{t('recurring_line', { k: r.rounds, n: r.rounds_total, p: Math.round(r.rate * 100), l: Math.round(r.lobby_rate * 100), w: fmt(r.loss_pct), m: r.matches_with, mt: r.matches_total })}</div>
+                      <div className="ex" style={{ marginTop: 3 }}>{t('Mistake examples')}: {r.examples.map((e, i) => <span key={i}>{i ? ', ' : ''}<Link to={`/match/${e.match_id}?round=${e.round}${e.t != null ? `&t=${e.t}` : ''}`}>{mapName(e.map)} R{e.round}{e.t != null ? ` ${fmt(e.t)}s` : ''}</Link></span>)}</div>
+                    </div>
+                  </div>)
+              })}
+            </div>
+          </div>
+        </>}
+
+        {view === 'tactics' && sub === 'cheat' && <CheatSheetPanel sid={sid} maps={ov.maps} initialMap={mapParam} last={last || null} tick={tick} />}
+        {view === 'tactics' && sub === 'util' && <UtilityPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
+        {view === 'tactics' && sub === 'maps' && <MapsPanel h={habits} />}
+        {view === 'tactics' && sub === 'play' && <PlaybookPanel sid={sid} maps={maps.length ? maps : ov.maps} last={last || null} tick={tick} />}
+
+        {view === 'team' && <SynergyPanel sid={sid} maps={maps.join(',')} last={last || null} tick={tick} />}
+
+        <AICoachDrawer open={aiOpen} onClose={() => setAiOpen(false)} sid={sid} maps={maps.join(',')} last={last || null} state={state} />
+      </Suspense>
     </div>
   )
 }

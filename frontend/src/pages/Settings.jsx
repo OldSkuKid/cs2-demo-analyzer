@@ -16,6 +16,11 @@ export default function Settings({ state, reload }) {
         demo_dir: state.settings.demo_dir,
         my_name: state.settings.my_name || '',
         my_steamid: state.settings.my_steamid || state.me || '',
+        ai_provider: state.settings.ai_provider || 'off',
+        ai_base_url: state.settings.ai_base_url || 'http://127.0.0.1:11434',
+        ai_model: state.settings.ai_model || 'qwen2.5:7b',
+        ai_api_key: '',
+        ai_has_key: Boolean(state.settings.ai_has_key),
       })
     }
   }, [state])
@@ -65,6 +70,45 @@ export default function Settings({ state, reload }) {
         {!f.my_steamid && <div style={{ height: 10 }} />}
         <button className="btn primary" onClick={save}>{t(saved ? 'Saved' : 'Save')}</button>
       </div>
+      <details className="card" style={{ marginTop: 14 }}>
+        <summary style={{ cursor: 'pointer', fontWeight: 750 }}>
+          <Icon name="target-arrows" color="var(--accent)" style={{ marginRight: 8 }} />
+          {t('Optional AI Coach (Ollama / API)')}
+        </summary>
+        <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+          <div>
+            <label className="muted" style={{ fontSize: '.78rem', fontWeight: 700 }}>{t('Provider')}</label>
+            <select style={{ width: '100%', marginTop: 4 }} value={f.ai_provider} onChange={(e) => setF({ ...f, ai_provider: e.target.value })}>
+              <option value="off">{t('Off (use 1-click Copy Dossier)')}</option>
+              <option value="ollama">{t('Local Ollama (100% offline)')}</option>
+              <option value="openai_compat">{t('OpenAI-compatible API')}</option>
+            </select>
+          </div>
+          {f.ai_provider !== 'off' && <>
+            <div className="grid g2">
+              <div>
+                <label className="muted" style={{ fontSize: '.78rem', fontWeight: 700 }}>Base URL</label>
+                <input style={{ width: '100%', marginTop: 4 }} value={f.ai_base_url} onChange={(e) => setF({ ...f, ai_base_url: e.target.value })} />
+              </div>
+              <div>
+                <label className="muted" style={{ fontSize: '.78rem', fontWeight: 700 }}>{t('Model')}</label>
+                <input style={{ width: '100%', marginTop: 4 }} value={f.ai_model} onChange={(e) => setF({ ...f, ai_model: e.target.value })} />
+              </div>
+            </div>
+            {f.ai_provider === 'openai_compat' && (
+              <div>
+                <label className="muted" style={{ fontSize: '.78rem', fontWeight: 700 }}>
+                  API Key {f.ai_has_key ? `(${t('saved')})` : ''}
+                </label>
+                <input type="password" style={{ width: '100%', marginTop: 4 }} value={f.ai_api_key}
+                  placeholder={f.ai_has_key ? t('Leave blank to keep existing key') : 'sk-...'}
+                  onChange={(e) => setF({ ...f, ai_api_key: e.target.value })} />
+              </div>
+            )}
+          </>}
+          <div><button className="btn primary small" onClick={save}>{t(saved ? 'Saved' : 'Save')}</button></div>
+        </div>
+      </details>
       <CalloutEditor />
       <div className="card" style={{ marginTop: 14 }}>
         <h3><Icon name="trophy-cup" color="var(--accent)" />{t('Version')}</h3>

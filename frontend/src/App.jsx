@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { api } from './api'
+import CommandPalette from './components/CommandPalette'
 import HoverTips from './components/HoverTips'
 import Icon, { IconCtx, useIconSet } from './components/Icon'
 import { LangCtx, useT } from './i18n'
@@ -50,12 +51,16 @@ function ImportBar({ imp, onRetry }) {
   )
 }
 
-function Nav({ state, lang, setLang, onImport }) {
+function Nav({ state, lang, setLang, onImport, onSearch }) {
   const t = useT()
   const links = [['/', 'radar-sweep', 'My overview'], ['/matches', 'treasure-map', 'Matches'], ['/players', 'backup', 'Players'], ['/settings', 'stopwatch', 'Settings']]
   return (
     <nav className="nav">
       <div className="logo"><span className="dot"><Icon name="crosshair" size={18} color="#111" /></span>CS2 Analyzer</div>
+      <button className="search-btn" onClick={onSearch}>
+        <span>🔍 {t('Quick jump…')}</span>
+        <span className="kbd">Ctrl+K</span>
+      </button>
       {links.map(([to, ic, label]) => (
         <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `navlink${isActive ? ' active' : ''}`}>
           <Icon name={ic} size={18} />{t(label)}
@@ -79,6 +84,7 @@ export default function App() {
   const [state, setState] = useState(null)
   const [lang, setLangState] = useState('zh')
   const [tick, setTick] = useState(0)   // bumps when new matches arrive so pages refetch
+  const [cmdOpen, setCmdOpen] = useState(false)
   const lastCount = useRef(null)
   const load = () => api.state().then((s) => {
     setState(s)
@@ -97,8 +103,9 @@ export default function App() {
     <IconCtx.Provider value={icons}>
       <LangCtx.Provider value={lang}>
         <div className="app">
-          <Nav state={state} lang={lang} setLang={setLang} onImport={onImport} />
+          <Nav state={state} lang={lang} setLang={setLang} onImport={onImport} onSearch={() => setCmdOpen(true)} />
           <HoverTips />
+          <CommandPalette open={cmdOpen} setOpen={setCmdOpen} state={state} />
           <main className="main">
             <Routes>
               <Route path="/" element={<Overview state={state} tick={tick} />} />

@@ -1,0 +1,132 @@
+import { useEffect, useState } from 'react'
+import { Legend, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip } from 'recharts'
+import { api } from '../api'
+import { useLang, useT } from '../i18n'
+import Icon from './Icon'
+import { Badge, Bar, fmt, Spinner } from './ui'
+
+const SUB_LABELS = [
+  ['eco_kills', 'Eco-adj Kills', '經濟加權擊殺'],
+  ['damage', 'Damage (ADR)', '場均傷害'],
+  ['survival', 'Survival', '存活率'],
+  ['kast', 'KAST', '回合參與率'],
+  ['multi_kill', 'Multi-kills', '多殺爆發'],
+  ['round_swing', 'Round Swing', '回合勝率貢獻'],
+]
+
+export default function RatingsPanel({ sid, maps, last, tick, prefetched }) {
+  const t = useT(), lang = useLang(), zh = lang === 'zh'
+  const [r, setR] = useState(prefetched || null)
+  useEffect(() => {
+    if (prefetched) { setR(prefetched); return }
+    if (!sid) return
+    setR(null)
+    api.ratings(sid, maps, last).then(setR).catch(() => setR({ matches: 0 }))
+  }, [sid, maps, last, tick, prefetched])
+
+  if (!r) return <Spinner />
+  if (!r.matches) return <div className="card muted">{t('No matches yet')}</div>
+
+  const radarData = (r.pillars || []).map((p) => ({
+    subject: zh ? p.label_zh : p.label,
+    you: p.you,
+    lobby: p.lobby,
+  }))
+  const sub = r.subratings_3 || {}
+  const arch = r.archetype || {}
+  const lcol = (r.leetify ?? 0) >= 0 ? 'var(--good)' : 'var(--bad)'
+
+  return (
+    <div>
+      <div className="stats">
+        <div className="stat">
+          <div className="l tipme">HLTV 3.0</div>
+          <div className="v"><Badge sm r={r.rating_3} /></div>
+          {r.lobby_rating_3 != null && <div className="d muted">{t('Lobby')}: {fmt(r.lobby_rating_3, 2)}</div>}
+        </div>
+        <div className="stat">
+          <div className="l tipme">HLTV 2.0</div>
+          <div className="v">{fmt(r.rating_2, 2)}</div>
+          {r.lobby_rating_2 != null && <div className="d muted">{t('Lobby')}: {fmt(r.lobby_rating_2, 2)}</div>}
+        </div>
+        <div className="stat">
+          <div className="l tipme">Leetify Rating</div>
+          <div className="v" style={{ color: lcol }}>{r.leetify >= 0 ? '+' : ''}{fmt(r.leetify, 2)}</div>
+          <div className="d muted">{t('vs lobby')} 0.00</div>
+        </div>
+        <div className="stat">
+          <div className="l tipme">RWS</div>
+          <div className="v">{fmt(r.rws, 1)}</div>
+          <div className="d muted">{t('Win-round impact')}</div>
+        </div>
+        <div className="stat">
+          <div className="l tipme">{t('Eco-adj K/D')}</div>
+          <div className="v" style={{ color: (r.eco_adj_kd ?? 0) >= (r.lobby_eco_kd ?? 1) ? 'var(--good)' : 'var(--bad)' }}>{fmt(r.eco_adj_kd, 2)}</div>
+          <div className="d muted">{t('Lobby')}: {fmt(r.lobby_eco_kd, 2)}</div>
+        </div>
+        <div className="stat">
+          <div className="l tipme">{t('Trade denials')}</div>
+          <div className="v">{r.trade_denials ?? 0}</div>
+          <div className="d muted">{t('2K+ ≤5s')}</div>
+        </div>
+      </div>
+
+      {arch.title && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <div className="row between wrap" style={{ gap: 10 }}>
+            <div>
+              <div className="muted" style={{ fontSize: '.74rem', fontWeight: 700 }}>{t('Playstyle DNA')}</div>
+              <div style={{ fontSize: '1.15rem', fontWeight: 800, marginTop: 2 }}>{zh ? arch.title_zh : arch.title}</div>
+              <div className="muted" style={{ fontSize: '.86rem', marginTop: 4 }}>{zh ? arch.desc_zh : arch.desc}</div>
+            </div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              {(arch.tags || []).map((tg) => <span key={tg} className="chip">{tg}</span>)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="grid g2">
+        <div className="card">
+          <h3><Icon name="radar-sweep" color="var(--accent)" />{t('5-Pillar Skill Radar')}<span className="hint">0–100</span></h3>
+          <div style={{ width: '100%', height: 290 }}>
+            <ResponsiveContainer>
+              <RadarChart data={radarData}>
+                <PolarGrid stroke="#263043" />
+                <PolarAngleAxis dataKey="subject" tick={{ fill: '#cfd5e1', fontSize: 12 }} />
+                <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fill: '#6c7a96', fontSize: 10 }} />
+                <Radar name={t('You')} dataKey="you" stroke="#ff8a3d" fill="#ff8a3d" fillOpacity={0.32} />
+                <Radar name={t('Lobby')} dataKey="lobby" stroke="#5c9ded" fill="#5c9ded" fillOpacity={0.14} />
+                <Tooltip contentStyle={{ background: '#0d1320', border: '1px solid #33405a', borderRadius: 10 }} />
+                <Legend />
+              </RadarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="card">
+          <h3><Icon name="trophy-cup" color="#ffd43b" />{t('HLTV 3.0 Breakdown')}<span className="hint">1.00 = avg</span></h3>
+          {SUB_LABELS.map(([k, en, zhl]) => {
+            const val = sub[k]
+            return (
+              <div key={k} style={{ marginBottom: 11 }}>
+                <div className="row between" style={{ fontSize: '.85rem', marginBottom: 4 }}>
+                  <span className="tipme">{zh ? zhl : en}</span>
+                  <b style={{ color: val >= 1.05 ? 'var(--good)' : val < 0.9 ? 'var(--bad)' : undefined }}>{fmt(val, 2)}</b>
+                </div>
+                <Bar value={val || 0} max={1.6} color={val >= 1.05 ? '#51cf66' : val < 0.9 ? '#ff6b6b' : '#5c9ded'} />
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      <details className="card" style={{ marginTop: 14 }}>
+        <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '.9rem' }}>{t('How these ratings are calculated')}</summary>
+        <div className="muted" style={{ fontSize: '.83rem', lineHeight: 1.6, marginTop: 10 }}>
+          {t('ratings_formula_note')}
+        </div>
+      </details>
+    </div>
+  )
+}

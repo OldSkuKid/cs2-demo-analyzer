@@ -18,12 +18,16 @@ Everything runs on your PC, and nothing is uploaded. Close the black console win
 
 ## What you get
 
-### 我的總覽 / My overview (all your matches)
-Filter by map and by your last 10, 20 or 50 matches.
+### 我的總覽 / My overview (5-pillar coaching workspace + `Ctrl+K` quick jump)
+Filter by map and by your last 10, 20 or 50 matches, or press **`Ctrl+K`** anywhere to jump straight to any metric, map cheat sheet, player, or match:
 
-- **Key takeaways:** the few things that matter most, in plain words. For example: "your most dangerous window is 45-60s on T side", "Mirage CT Middle: K/D 0.67", "crosshair is too low", "you crouch in 33% of your sprays".
-- **When & where you die:** a side × time-window heat grid (deaths per 100 rounds), a death map with killer positions and lines, a table of the places where you die (K/D, usual timing, untraded), plus situation (man advantage, even or disadvantage), economy (pistol, eco, force or full buy) and post-plant deaths.
-- **Aim & movement**, with each number compared to the other players in your lobbies:
+- **個人教練 / Personal Coach Hub:**
+  - **5-Pillar Clickable Profile:** Aim, Positioning, Utility, Opening, and Clutch & Impact scores (`0–100`).
+  - **Active Mission Tracker & Adaptive 10-Min Warmup:** Lock one high-ROI habit to track match-by-match (`✓`/`✗`) alongside a dynamically tailored warmup routine.
+  - **Root-Cause Leaks & Smart Film Room:** Ranked by rounds lost per match (`greed_repeek`, man-advantage throws, close-vs-long crouch split, spot pre-aim blindspots) with replay clips contrasting your mistakes against your own winning rounds.
+  - **Win vs. Loss Fingerprint & Mental Monitor:** Compares *your* wins vs *your* losses, session fatigue (`Game 1`–`Game 4+`), and post-loss tilt, plus 1-click **AI Coach Dossier Copy** (and optional local Ollama / API chat).
+- **評分與經濟 / Ratings & Economy:** **HLTV 3.0** (eco-adjusted 6 sub-ratings + Trade Denials), **HLTV 2.0**, **Leetify `+/-`**, **RWS**, **Playstyle DNA**, a 5-axis Skill Radar Chart, **WPA Buy-vs-Buy Economy Matrix**, and Progress trends.
+- **槍法與對槍 / Mechanics:**
   - **Time-to-damage & pre-aim error:** reaction ms from enemy visibility (`spotted`) to first hit, crosshair angular error before shooting (`pre_aim_deg`), and distribution histograms.
   - **Bullet placement:** where your crosshair was on the enemy's body for your first bullet and during sprays. Green is a hit, red is a miss. The first bullet has no recoil, so this is your crosshair placement. It includes the median first-bullet height (the head is at about 64).
   - **Where your hits land:** head, chest, stomach, arms and legs.
@@ -142,12 +146,14 @@ cs2analyzer/
   utility.py    utility effectiveness, blinds, HE/molotov dmg, smoke/molotov expiry, waste & S-D grading
   synergy.py    teammate win rate, mutual trades, duo CT site holds, nemesis & best opponent matchups
   economy.py    Win Probability Added (WPA) per kill/death, buy-vs-buy matchup matrix, high-impact plays
+  ratings.py    HLTV 3.0 (eco-adjusted + Round Swing), Leetify +/-, RWS, 5-pillar radar & archetype DNA
+  coach.py      win-vs-loss fingerprint, root-cause mining, fatigue/tilt, Film Room, missions, map cheat sheet, AI dossier
   insights.py   rule-based per-match insights (en + zh, [[place:...]] live tokens)
   overview.py   your all-matches overview + takeaways
   playbook.py   per-round positions, roles, utility throws, post-plant spots, rotations
   habits.py     map strengths/weaknesses, engagement habits, playbook + predictability, progress, coaching card
   report.py     match analysis & precomputed gzipped base report builder/materializer
-  history.py    DuckDB history (schema v4): matches, stats, insights, deaths, kills, shots, bullets, bursts, utility, round_impacts
+  history.py    DuckDB history (schema v4): matches, stats, insights, deaths, kills, shots, bullets, bursts, utility, round_impacts, missions
   importer.py   background multi-process import + partial demo replacement tracking
   maps.py       radar transforms, awpy radar download, movement-footprint fallback
   server.py     FastAPI JSON API + serves the web UI
