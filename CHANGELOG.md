@@ -4,6 +4,17 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.8.1] - 2026-12-05
+
+- 
+
+## [1.8.1] - 2026-12-05
+
+### Changed
+- Your overview, ratings and coach page are worked out in the background when the app starts and after each import, so the first page opens at once (was about 3 s).
+- The overview and ratings share the aim numbers instead of computing them twice.
+- Import is about 20% faster (19 demos: 201 s → 157 s): per-round roles and positions are computed per player instead of by scanning the whole round each time. Output is identical.
+
 ## [1.8.0] - 2026-12-05
 
 ### Added

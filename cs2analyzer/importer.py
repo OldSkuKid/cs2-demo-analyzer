@@ -52,6 +52,7 @@ class Importer:
                       "started": None, "finished": None}
         self._timer = None
         self._lock = threading.Lock()
+        self.on_finish = []     # callbacks run after each import pass (new matches may be in the history)
 
     def status(self) -> dict:
         return dict(self.state)
@@ -131,3 +132,8 @@ class Importer:
                         self.state["done"] += 1
         finally:
             self.state.update(running=False, current=None, finished=time.time())
+            for cb in self.on_finish:
+                try:
+                    cb()
+                except Exception:
+                    pass

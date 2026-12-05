@@ -182,14 +182,18 @@ def player_rounds(p, pos: pd.DataFrame | None = None) -> pd.DataFrame:
     winner = dict(zip(p.rounds["round"].astype(int), p.rounds["winner"]))
     rows = []
     by_round = {r: g for r, g in pos.groupby("round")}
+    kills_n = d.groupby(["round", "attacker_steamid"]).size().to_dict()
+    first_death = d.sort_values("tick").drop_duplicates(["round", "user_steamid"])
+    death_t = {(int(r), u): float(t) for r, u, t in zip(first_death["round"], first_death["user_steamid"], first_death["t"])}
+    empty = pos.iloc[0:0]
     for rnd, team in p.teams.groupby("round"):
         rnd = int(rnd)
         g = by_round.get(rnd)
+        by_sid = {s: x.sort_values("t") for s, x in g.groupby("steamid")} if g is not None else {}
         for sid, side in zip(team["steamid"], team["side"]):
-            me = g[g["steamid"] == sid].sort_values("t") if g is not None else pd.DataFrame()
-            mates = g[(g["side"] == side) & (g["steamid"] != sid)] if g is not None else pd.DataFrame()
-            k = d[(d["round"] == rnd) & (d["attacker_steamid"] == sid)]
-            dd = d[(d["round"] == rnd) & (d["user_steamid"] == sid)]
+            me = by_sid.get(sid, empty)
+            k_n = int(kills_n.get((rnd, sid), 0))
+            d_t = death_t.get((rnd, sid))
             o = op.get(rnd)
             opening_res = "k" if o and o[0] == sid else "d" if o and o[1] == sid else None
             f = fc.get(rnd)
@@ -202,12 +206,13 @@ def player_rounds(p, pos: pd.DataFrame | None = None) -> pd.DataFrame:
                     if opening_res or first_contact:
                         role = "entry"
                     else:
+                        mates = g[(g["side"] == side) & (g["steamid"] != sid) & g["t"].between(10, 45)]
+                        mxy = {t: (m["x"].to_numpy(), m["y"].to_numpy()) for t, m in mates.groupby("t")}
                         far = []
                         for t, x, y in zip(me["t"], me["x"], me["y"]):
-                            if 10 <= t <= 45:
-                                m = mates[mates["t"] == t]
-                                if len(m):
-                                    far.append(np.min(np.hypot(m["x"] - x, m["y"] - y)) > 900)
+                            if 10 <= t <= 45 and t in mxy:
+                                mx, my = mxy[t]
+                                far.append(np.min(np.hypot(mx - x, my - y)) > 900)
                         role = "lurk" if len(far) >= 8 and np.mean(far) >= 0.7 else "support"
                 else:
                     ev_t = op_t.get(rnd) if opening_res else fc_t.get(rnd) if first_contact else None
@@ -226,10 +231,11 @@ def player_rounds(p, pos: pd.DataFrame | None = None) -> pd.DataFrame:
                     pp_place = s["place"].iloc[0]
                     if rnd in bomb_xy and pd.notna(bomb_xy[rnd][0]):
                         pp_dist = round(_dist((s["x"].iloc[0], s["y"].iloc[0]), bomb_xy[rnd]), 0)
-            at = lambda T: (me[me["t"] == T]["place"].iloc[0] if len(me) and len(me[me["t"] == T]) else None)
+            place_at = dict(zip(me["t"][::-1], me["place"][::-1])) if len(me) else {}   # first row wins for a repeated t
+            at = place_at.get
             rows.append({
-                "round": rnd, "steamid": sid, "side": side, "won": winner.get(rnd) == side, "kills": int(len(k)),
-                "died": bool(len(dd)), "death_t": round(float(dd["t"].iloc[0]), 1) if len(dd) else None,
+                "round": rnd, "steamid": sid, "side": side, "won": winner.get(rnd) == side, "kills": k_n,
+                "died": d_t is not None, "death_t": round(d_t, 1) if d_t is not None else None,
                 "opening": opening_res, "first_contact": first_contact, "role": role, "buy": buys.get((rnd, side)),
                 "planted": pt is not None, "pp_place": pp_place, "pp_dist": pp_dist, "rot_t": rot_t, "rot_dur": rot_dur,
                 "place_10": at(10), "place_20": at(20), "place_30": at(30),

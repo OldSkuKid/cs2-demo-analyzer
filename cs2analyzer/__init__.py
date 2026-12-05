@@ -1,6 +1,6 @@
 """Local, offline CS2 demo analyzer focused on round timing insights."""
 
-__version__ = "1.8.0"
+__version__ = "1.8.1"
 
 from .model import DemoData  # noqa: F401
 try:
