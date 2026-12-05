@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
+import CalloutEditor from '../components/CalloutEditor'
 import Icon from '../components/Icon'
 import { Spinner } from '../components/ui'
 import { useT } from '../i18n'
@@ -13,7 +14,7 @@ export default function Settings({ state, reload }) {
   const save = () => api.settings(f).then(() => { setSaved(true); reload(); setTimeout(() => setSaved(false), 2000) })
   const a = state.assets || {}
   return (
-    <div style={{ maxWidth: 720 }}>
+    <div style={{ maxWidth: 860 }}>
       <h2>{t('Settings')}</h2>
       <div className="card">
         <label className="muted" style={{ fontSize: '.8rem', fontWeight: 700 }}>{t('Demo folder')}</label>
@@ -22,6 +23,7 @@ export default function Settings({ state, reload }) {
         <input style={{ width: '100%', margin: '6px 0 16px' }} value={f.my_name} onChange={(e) => setF({ ...f, my_name: e.target.value })} />
         <button className="btn primary" onClick={save}>{t(saved ? 'Saved' : 'Save')}</button>
       </div>
+      <CalloutEditor />
       <div className="card" style={{ marginTop: 14 }}>
         <h3><Icon name="trophy-cup" color="var(--accent)" />{t('Version')}</h3>
         <div style={{ fontSize: '1.4rem', fontWeight: 800 }}>v{state.version}</div>

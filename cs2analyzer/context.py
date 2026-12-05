@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .normalize import clean_name, norm_steamid, norm_weapon
+from .normalize import clean_name, map_unique, norm_steamid, norm_weapon
 
 CONTEXT_PROPS = ["X", "Y", "Z", "yaw", "health", "is_alive", "team_num", "active_weapon_name", "is_scoped",
                  "is_airborne", "ducking", "is_walking", "shots_fired", "current_equip_value", "flash_duration", "last_place_name"]
@@ -76,7 +76,7 @@ def weapon_class(w: str) -> str:
 
 def parse_ticks(parser, tickrate: float) -> pd.DataFrame:
     df = parser.parse_ticks(CONTEXT_PROPS)
-    df["steamid"] = df["steamid"].map(norm_steamid)
+    df["steamid"] = map_unique(df["steamid"], norm_steamid)
     df = df.dropna(subset=["steamid"]).sort_values(["steamid", "tick"]).reset_index(drop=True)
     g = df.groupby("steamid", sort=False)
     dx = df["X"] - g["X"].shift(SPEED_WINDOW)
@@ -84,7 +84,7 @@ def parse_ticks(parser, tickrate: float) -> pd.DataFrame:
     dt = (df["tick"] - g["tick"].shift(SPEED_WINDOW)) / tickrate
     df["speed"] = (np.hypot(dx, dy) / dt).where(dt > 0).astype("float32")
     df.loc[df["speed"] > 400, "speed"] = np.nan          # teleports / respawns
-    df["weapon"] = df["active_weapon_name"].map(weapon_internal)
+    df["weapon"] = map_unique(df["active_weapon_name"], weapon_internal)
     return df
 
 
@@ -175,7 +175,7 @@ def replay_frames(ticks: pd.DataFrame) -> pd.DataFrame:
     fr = ticks[ticks["tick"] % FRAME_EVERY == 0][
         ["tick", "steamid", "name", "X", "Y", "Z", "yaw", "health", "is_alive", "team_num", "weapon",
          "current_equip_value", "flash_duration"]].copy()
-    fr["name"] = fr["name"].map(clean_name)
+    fr["name"] = map_unique(fr["name"], clean_name)
     for c, t in (("X", "float32"), ("Y", "float32"), ("Z", "float32"), ("yaw", "float32"), ("flash_duration", "float32"),
                  ("health", "int16"), ("team_num", "int8"), ("current_equip_value", "int32")):
         fr[c] = pd.to_numeric(fr[c], errors="coerce").fillna(0).astype(t)

@@ -12,7 +12,7 @@ import pandas as pd
 
 from .constants import DEFAULT_TICKRATE, EVENT_OTHER_PROPS, EVENT_PLAYER_PROPS, EVENTS, TICK_PROPS
 from .model import DemoData
-from .normalize import clean_name, detect_source, norm_steamid, norm_team, normalize_event_df
+from .normalize import clean_name, detect_source, map_unique, norm_steamid, norm_team, normalize_event_df
 from .rounds import build_rounds, infer_round_teams
 
 
@@ -110,9 +110,9 @@ def _ticks_at(parser, props, ticks):
         return pd.DataFrame()
     df = parser.parse_ticks(props, ticks=[int(t) for t in ticks])
     if "steamid" in df.columns:
-        df["steamid"] = df["steamid"].map(norm_steamid)
+        df["steamid"] = map_unique(df["steamid"], norm_steamid)
     if "name" in df.columns:
-        df["name"] = df["name"].map(clean_name)
+        df["name"] = map_unique(df["name"], clean_name)
     return df
 
 
@@ -130,8 +130,8 @@ def load_demo(path, source: str | None = None, tickrate: float | None = None) ->
         data.events = _parse_events(parser, EVENTS, data.warnings)
         try:
             pl = parser.parse_player_info()
-            pl["steamid"] = pl["steamid"].map(norm_steamid)
-            pl["name"] = pl["name"].map(clean_name)
+            pl["steamid"] = map_unique(pl["steamid"], norm_steamid)
+            pl["name"] = map_unique(pl["name"], clean_name)
             data.players = pl[["steamid", "name"]].dropna().drop_duplicates("steamid").reset_index(drop=True)
         except Exception as e:
             data.warnings.append(f"player info unavailable: {e}")
@@ -195,5 +195,5 @@ def extract_ticks(path, props=None, ticks=None, players=None) -> pd.DataFrame:
             kwargs["players"] = [int(p) for p in players]
         df = parser.parse_ticks(props or TICK_PROPS, **kwargs)
     if "steamid" in df.columns:
-        df["steamid"] = df["steamid"].map(norm_steamid)
+        df["steamid"] = map_unique(df["steamid"], norm_steamid)
     return df

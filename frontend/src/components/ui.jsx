@@ -4,6 +4,15 @@ export const ratingColor = (r) => r == null ? '#5b6577' : r >= 1.3 ? '#51cf66' :
 export const sevColor = { high: '#ff6b6b', medium: '#ffd43b', low: '#74c0fc', info: '#51cf66', positive: '#51cf66' }
 export const fmt = (v, d = 1) => v == null || Number.isNaN(v) ? '–' : typeof v === 'number' ? (Number.isInteger(v) && d !== 2 ? v : v.toFixed(d)) : v
 export const pct = (v) => v == null ? '–' : `${Math.round(v * 100)}%`
+const WEAPONS = {
+  ak47: 'AK-47', m4a1_silencer: 'M4A1-S', m4a1: 'M4A4', awp: 'AWP', ssg08: 'SSG 08 (鳥狙)', galilar: 'Galil AR', famas: 'FAMAS',
+  aug: 'AUG', sg556: 'SG 553', scar20: 'SCAR-20', g3sg1: 'G3SG1', glock: 'Glock-18', usp_silencer: 'USP-S', hkp2000: 'P2000',
+  deagle: 'Desert Eagle (沙鷹)', revolver: 'R8', tec9: 'Tec-9', fiveseven: 'Five-SeveN', p250: 'P250', cz75a: 'CZ75', elite: 'Dual Berettas',
+  mp9: 'MP9', mac10: 'MAC-10', mp7: 'MP7', mp5sd: 'MP5-SD', ump45: 'UMP-45', p90: 'P90', bizon: 'PP-Bizon', nova: 'Nova',
+  xm1014: 'XM1014', mag7: 'MAG-7', sawedoff: 'Sawed-Off', negev: 'Negev', m249: 'M249', hegrenade: 'HE', inferno: '燃燒彈',
+  molotov: '燃燒彈', incgrenade: '燃燒彈', knife: '刀', taser: 'Zeus', world: '摔死 / 其他',
+}
+export const weaponName = (w) => WEAPONS[w] || w || '?'
 export const mapName = (m) => (m || '').replace(/^de_|^cs_/, '')
 
 export function Badge({ r, sm }) {

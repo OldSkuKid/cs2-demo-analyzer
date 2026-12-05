@@ -4,6 +4,37 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.5.0] - 2026-12-05
+
+### Changed
+- 對槍習慣 (was 交戰習慣) is rebuilt to be readable on its own: one headline sentence, "what stands out" with lost
+  fights to rewatch (each opens the round's replay), and every number next to the lobby's. Distances are in metres,
+  round times in plain words, weapon names readable (M4A1-S, not m4a1_silencer), and every card says how to read it.
+- Ancient: 遺跡 is now the small house beside A site (checked against real positions). The map's own "Ruins", on the
+  T side towards B, is now B 外.
+- Utility habits: "±104" is replaced by 固定 / 大致固定 ±3m / 分散 ±6m with an explanation.
+- Inferno names follow the Perfect World site's Inferno guide (圖書館, A 陽台, 遺跡, 水井, 廚房).
+
+### Added
+- 對槍習慣 → 你是怎麼死的: each death sorted into a duel where you missed every bullet, a duel where you hit but
+  couldn't finish the enemy (馬槍, with bullets fired and hits), killed by a second enemy while shooting someone else,
+  died without firing (enemy in front), or shot from the side or behind. Each is next to the lobby, with rounds to rewatch.
+- Chinese callouts for Anubis.
+- Settings → 報點名稱: rename any place to the callout you use; the whole app uses it.
+- Hovering a death place or a grenade landing spot marks the exact spots on the mini-map (where you died and where
+  the killer stood; where each grenade landed).
+- Hover any number's label or a column header (dotted underline) for a plain explanation of what it means.
+- Backlog in GitHub Issues, with type and priority labels.
+
+### Performance
+- Demo import is about 30% faster per demo.
+- Opening a match is about twice as fast, and opening it again is instant (cached until new demos are imported).
+
+### Fixed
+- Playbook "typical round" no longer shows the first seconds when everyone is still in spawn (for example Mirage
+  5 s = 警家), and those seconds no longer inflate the predictability score.
+- No more React Router warnings in the browser console.
+
 ## [1.4.2] - 2026-12-04
 
 ### Fixed

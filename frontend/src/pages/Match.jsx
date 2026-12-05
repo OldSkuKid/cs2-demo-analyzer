@@ -150,7 +150,7 @@ export default function Match({ state }) {
           { key: 'ok', label: t('Opening kill'), num: false, value: (r) => r.opening_kill?.killer, render: (r) => (r.opening_kill ? `${r.opening_kill.killer} → ${r.opening_kill.victim}` : '–') },
           { key: 'plant', label: t('Plant'), value: (r) => r.bomb_plant?.t, render: (r) => (r.bomb_plant ? `${r.bomb_plant.t}s ${r.bomb_plant.site || ''}` : '–') },
           { key: 'died', label: t('You died (s)'), value: (r) => r.my?.t, render: (r) => (r.my ? r.my.t : '–'), cls: (r) => (r.my && r.my.t < 20 ? 'bad' : '') },
-          { key: 'where', label: t('Where'), num: false, value: (r) => r.my?.place, render: (r) => (r.my?.place ? <Place map={rep.map} place={r.my.place} raw={false} /> : '–') },
+          { key: 'where', label: t('Where'), num: false, value: (r) => r.my?.place, render: (r) => (r.my?.place ? <Place map={rep.map} place={r.my.place} raw={false} legend={t('death_marks_legend')} marks={r.my.x != null ? [...(r.my.kx != null ? [{ x: r.my.kx, y: r.my.ky, color: '#748ffc', r: 4 }] : []), { x: r.my.x, y: r.my.y, color: '#ff6b6b', r: 4.5 }] : undefined} /> : '–') },
           { key: 'traded', label: t('Traded'), value: (r) => (r.my ? (r.my.traded ? 1 : 0) : null), render: (r) => (r.my ? (r.my.traded ? '✓' : '✗') : '–') },
           { key: 'util', label: t('Your utility'), num: false, sortable: false, render: (r) => (r.utility || []).filter((u) => u.is_focus).map((u) => u.type[0].toUpperCase()).join(' ') || '–' }]} /></div>}
       {tab === 'sb' && <Scoreboard rep={rep} nav={nav} />}

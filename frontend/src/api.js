@@ -26,3 +26,5 @@ export const api = {
 api.habits = (sid, maps, last) => get(`/api/habits/${sid}?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}) })}`)
 api.playbook = (sid, map, side, last) => get(`/api/playbook/${sid}?${new URLSearchParams({ map, side, ...(last ? { last } : {}) })}`)
 api.places = (m) => get(`/api/maps/${m}/places`)
+api.renamePlace = (m, place, zh) => post(`/api/maps/${m}/places/${encodeURIComponent(place)}`, { zh })
+api.calloutMaps = () => get('/api/callouts')

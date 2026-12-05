@@ -36,20 +36,21 @@ Filter by map and by your last 10, 20 or 50 matches.
   - Roles played (entry, support or lurk on T; anchor, rotate or aggressive on CT), with the win rate for each role.
   - Economy rounds, post-plant spots (with distance to the bomb), and CT rotation timing.
   - Strongest and weakest areas, plus automatic ＋/－ strength and weakness tags.
-- **交戰習慣 / Habits**
-  - Fights by distance (close, mid, long) and by weapon, with win rate and first-bullet hit rate.
-  - When in the round the fights happen.
-  - How often the player takes the opening duel and the first contact, and the round win rate after an opening kill or death.
-  - What kills them, including the AWP share.
+- **對槍習慣 / Fights**, every number next to the lobby's (the other players in the same matches):
+  - One headline sentence: do you win more or fewer fights than the lobby, and which kind of fight is your weakest.
+  - "What stands out": the kinds of fights where you are clearly better or worse than the lobby, with lost fights to rewatch (each opens the round's replay).
+  - Fights by distance (in metres), by weapon and by round time: your win rate against the lobby's, and the first-bullet hit rate.
+  - The first kill of the round: how often your team wins after you get it, and after you die first.
+  - What kills you, including the AWP share.
 - **戰術習慣 / Playbook** (anti-strat and scouting, for any player, per map and side):
   - Where they are in each time slice of the round, as a heatmap with the top places.
   - A "typical round" timeline showing the most common spot at 5, 10, 15 … 75 s.
   - A **predictability** score.
-  - Utility habits: what they throw, from where, to where, at what time, how often, and whether it is the same lineup.
+  - Utility habits: what they throw, from where, to where, at what time, how often, and whether it lands on the same spot every time. Hover a landing place to see every grenade's exact landing spot.
   - Kill and death spots, roles, and plain-language scouting notes.
 - **進步追蹤 / Progress:** your earlier matches against your latest, for rating, ADR, KAST, HS%, first deaths, trades, openings, utility timing, crosshair height, moving shots, first-bullet hits and crouch-spraying.
 
-Every table can be sorted by clicking a column header (▲▼). The match list has map, result and date filters, and can show as a table or as cards. The death map stays empty until you pick a map.
+Every table can be sorted by clicking a column header (▲▼). Labels with a dotted underline explain themselves when you hover them. The match list has map, result and date filters, and can show as a table or as cards. The death map stays empty until you pick a map.
 
 ### 比賽 / Match
 - A hero header with score and result, your rating, your rank in the lobby, and stat cards with ▲▼ against your usual.
@@ -149,10 +150,14 @@ tests/          synthetic-data tests (no .dem needed) + optional real-demo smoke
 
 ## Callouts
 
-Demos only contain the map's built-in place names (like `Ruins` or `PalaceInterior`). The app shows the callouts Perfect World players use instead (遺跡, A 二樓), with the original name in small text, and a mini-map when you hover a place. To rename a place, create `%USERPROFILE%\.cs2analyzer\callouts.json`:
+Demos only contain the map's built-in place names (like `House` or `PalaceInterior`). The Chinese view shows the callouts Perfect World players use instead (遺跡, A 二樓), with the original name in small text, and a mini-map when you hover a place. The English view shows English names. Hovering a death place or a grenade landing spot also marks the exact spots on the mini-map.
+
+Perfect World does not publish official callouts, so the defaults are the names most Perfect World players use (from the Perfect World CS site's map guides, 17173, cs2ai.cn and 急速電競's Anubis guide), matched to the map's place names by where players stand in real demos. Covered: Ancient, Anubis, Dust II, Inferno, Mirage and Nuke. Cache needs one imported demo first.
+
+**To rename a place**, open Settings → 報點名稱, pick the map and type the name you use (clear the box to go back to the default). The names are saved in `%USERPROFILE%\.cs2analyzer\callouts.json`, which you can also edit by hand:
 
 ```json
-{"de_ancient": {"House": "A 區房子"}, "de_mirage": {"Stairs": {"zh": "跳台", "en": "Stairs"}}}
+{"de_ancient": {"Ruins": "B 外圍"}, "de_mirage": {"Stairs": {"zh": "跳台", "en": "Stairs"}}}
 ```
 
 `python scripts/unmapped_places.py` lists the place names in your history that have no callout yet.
@@ -183,7 +188,7 @@ set CS2A_TEST_DEMO=%APPDATA%\Wmpvp\demo\<id>_0.zip && pytest tests/test_real_dem
 
 ## Roadmap
 
-Ideas for later: reaction time (enemy visible → first shot, which needs map visibility data), an economy chart per round, a map of your utility lineups, and wallbang filtering using map geometry.
+The backlog lives in [GitHub Issues](https://github.com/OldSkuKid/cs2-demo-analyzer/issues), labelled by type (`bug`, `feature`, `ux`, `perf`, `callouts`, `tech-debt`) and priority (`P1` do next, `P2` soon, `P3` later). Ideas for later: reaction time (enemy visible → first shot, which needs map visibility data), an economy chart per round, a map of your utility lineups, and wallbang filtering using map geometry.
 
 ## Credits
 

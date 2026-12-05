@@ -87,9 +87,9 @@ export default function Overview({ state, tick }) {
           <span className="chip"><span className="good">{T.wins}W</span> / <span className="bad">{T.losses}L</span></span>
           <span className="chip">{T.rounds} {t('Rounds')}</span>
           {ov.maps.map((m) => <span key={m} className="chip">{mapName(m)}</span>)}
-          {ov.aim?.weapon_role && <span className="chip" style={{ color: 'var(--accent2)' }}>{t({ awper: 'AWPer', hybrid: 'Rifle + some AWP', rifler: 'Rifler' }[ov.aim.weapon_role])}</span>}
+          {ov.aim?.weapon_role && <span className="chip" data-tip={t('role_tip', { p: Math.round((ov.aim.sniper_share || 0) * 100) })} style={{ color: 'var(--accent2)' }}>{t({ awper: 'AWPer', hybrid: 'Rifle + some AWP', rifler: 'Rifler' }[ov.aim.weapon_role])}</span>}
         </div>
-        <div className="right"><div className="muted" style={{ fontSize: '.78rem', fontWeight: 700 }}>RATING</div><Badge r={T.rating} /></div>
+        <div className="right"><div className="muted tipme" style={{ fontSize: '.78rem', fontWeight: 700 }}>Rating</div><Badge r={T.rating} /></div>
       </div>
 
       <div className="filters">
@@ -140,7 +140,7 @@ export default function Overview({ state, tick }) {
             <h3><Icon name="dead-head" color="var(--bad)" />{t('Where you die')}</h3>
             <SortTable rows={ov.places} rowKey={(p) => p.map + p.side + p.place} defaultSort="deaths" maxHeight={640}
               columns={[
-                { key: 'place', label: t('Place'), num: false, render: (p) => <><Place map={p.map} place={p.place} /> <span className="muted" style={{ fontSize: '.75rem' }}>{mapName(p.map)}</span></> },
+                { key: 'place', label: t('Place'), num: false, render: (p) => <><Place map={p.map} place={p.place} legend={t('death_marks_legend')} marks={(p.spots || []).flatMap(([x, y, kx, ky]) => [...(kx != null ? [{ x: kx, y: ky, color: '#748ffc', r: 2.6 }] : []), { x, y, color: '#ff6b6b', r: 3.2 }])} /> <span className="muted" style={{ fontSize: '.75rem' }}>{mapName(p.map)}</span></> },
                 { key: 'side', label: t('Side'), num: false, render: (p) => sideChip(p.side) },
                 { key: 'deaths', label: t('Deaths') }, { key: 'kills', label: t('Kills') },
                 { key: 'kd', label: 'K/D', cls: (p) => (p.kd < 1 ? 'bad' : 'good'), render: (p) => fmt(p.kd, 2) },

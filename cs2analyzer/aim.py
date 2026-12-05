@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from .context import GUNS, SCOPED_MAX_SPEED, WEAPON_MAX_SPEED, weapon_class
-from .normalize import norm_steamid
+from .normalize import map_unique, norm_steamid
 
 EYE_STAND, EYE_DUCK = 64.0, 46.0
 MAX_AIM_ERR = 12.0        # degrees: bullets further than this from every enemy are not "aimed at" anyone
@@ -49,7 +49,7 @@ def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFr
     fb = fire_bullets
     b = pd.DataFrame({
         "tick": pd.to_numeric(fb["tick"]).astype("int64"),
-        "steamid": fb["user_steamid"].map(norm_steamid).astype(object),
+        "steamid": map_unique(fb["user_steamid"], norm_steamid),
         "ox": fb["origin_x"].astype(float), "oy": fb["origin_y"].astype(float), "oz": fb["origin_z"].astype(float),
         "pitch": fb["angles_x"].astype(float), "yaw": fb["angles_y"].astype(float),
     }).dropna(subset=["steamid"])
@@ -119,7 +119,7 @@ def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFr
     new = (b["steamid"] != b["steamid"].shift()) | (b["tick"] - b["tick"].shift() > gap) | (b["weapon"] != b["weapon"].shift())
     b["burst"] = new.cumsum().astype(int)
     b["idx"] = b.groupby("burst").cumcount() + 1
-    engaged = b.groupby("burst")["target"].transform(lambda s: s.notna().any())
+    engaged = b["target"].notna().groupby(b["burst"]).transform("any")
     b = b[engaged].reset_index(drop=True)
     if b.empty:
         return empty
@@ -131,9 +131,16 @@ def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFr
     if deaths is not None and len(deaths):
         for s_, g_ in deaths.groupby("user_steamid"):
             own_deaths[s_] = g_["tick"].to_numpy()
-    tk = None
-    per_player = {sid: g.sort_values("tick") for sid, g in ticks[["steamid", "tick", "X", "Y", "speed"]].groupby("steamid")}
-    del tk
+    # plain arrays per player: slicing numpy inside the burst loop is far cheaper than slicing frames
+    per_player = {}
+    for sid, g in ticks[["steamid", "tick", "X", "Y", "speed"]].groupby("steamid"):
+        g = g.sort_values("tick")
+        per_player[sid] = (g["tick"].to_numpy(), g["speed"].to_numpy(dtype=float), g["X"].to_numpy(), g["Y"].to_numpy())
+    kills_by = {}
+    if len(kills):
+        hs = kills["headshot"] if "headshot" in kills else pd.Series(np.nan, index=kills.index)
+        for s_, g_ in pd.DataFrame({"a": kills["attacker_steamid"], "t": kills["tick"], "h": hs}).groupby("a", sort=False):
+            kills_by[s_] = (g_["t"].to_numpy(), g_["h"].to_numpy(dtype=object))
 
     rows = []
     for bid, g in b.groupby("burst", sort=False):
@@ -144,10 +151,11 @@ def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFr
         target = tgt.mode().iloc[0] if len(tgt) else None
         hits = g[g["hit"]]
         first_hit_n = int(hits["idx"].iloc[0]) if len(hits) else None
-        k = kills[(kills["attacker_steamid"] == sid) & (kills["tick"] >= t0) & (kills["tick"] <= t1 + 2)] if len(kills) else kills
-        killed = len(k) > 0
-        shots_to_kill = int((g["tick"] <= int(k["tick"].iloc[0])).sum()) if killed else None
-        hs_kill = bool(k["headshot"].iloc[0]) if killed and pd.notna(k["headshot"].iloc[0]) else False
+        kt, kh = kills_by.get(sid, (None, None))
+        sel = np.flatnonzero((kt >= t0) & (kt <= t1 + 2)) if kt is not None else []
+        killed = len(sel) > 0
+        shots_to_kill = int((g["tick"] <= int(kt[sel[0]])).sum()) if killed else None
+        hs_kill = bool(kh[sel[0]]) if killed and pd.notna(kh[sel[0]]) else False
         dd = own_deaths.get(sid)
         died = bool(dd is not None and ((dd >= t0) & (dd <= t1 + tickrate)).any())
         spray = g[g["idx"] >= 3]
@@ -157,14 +165,13 @@ def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFr
         stop_ms = reversals = pre_max = pre_path = None
         pp = per_player.get(sid)
         if pp is not None:
-            ticks_arr = pp["tick"].to_numpy()
+            ticks_arr, spd_all, x_all, y_all = pp
             i1 = np.searchsorted(ticks_arr, t0, side="right")
             i0 = np.searchsorted(ticks_arr, t0 - PRE_WINDOW_S * tickrate, side="left")
-            win = pp.iloc[i0:i1]
-            if len(win) > 4:
-                spd = win["speed"].to_numpy(dtype=float)
+            if i1 - i0 > 4:
+                spd = spd_all[i0:i1]
                 pre_max = float(np.nanmax(spd) / mxs) if np.isfinite(spd).any() else None
-                x, y = win["X"].to_numpy(), win["Y"].to_numpy()
+                x, y = x_all[i0:i1], y_all[i0:i1]
                 stepd = np.hypot(np.diff(x), np.diff(y))
                 stepd = stepd[stepd < 40]
                 pre_path = float(stepd.sum())
@@ -176,7 +183,7 @@ def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFr
                 reversals = int((np.diff(sgn) != 0).sum()) if len(sgn) > 1 else 0
                 fast = np.where(spd > acc * mxs)[0]
                 if not (first["speed_ratio"] > acc) and len(fast):
-                    stop_ms = round(1000 * (t0 - int(win["tick"].iloc[fast[-1]])) / tickrate)
+                    stop_ms = round(1000 * (t0 - int(ticks_arr[i0 + fast[-1]])) / tickrate)
         if first["speed_ratio"] > acc:
             peek = "moving"
         elif reversals is not None and reversals >= 2:
@@ -225,15 +232,17 @@ HEADLINE = ["accuracy", "hs_hit_share", "first_bullet_height", "head_level_pct",
 
 
 def summarize(bullets: pd.DataFrame, bursts: pd.DataFrame, footsteps: int = 0, jumps: int = 0, rounds: int = 0,
-              lobby: dict | None = None) -> dict:
-    """Aim + movement summary for one player, overall and split by weapon class (rifle / sniper / pistol / smg)."""
-    out = _summary(bullets, bursts, footsteps, jumps, rounds, lobby)
+              lobby: dict | None = None, light: bool = False) -> dict:
+    """Aim + movement summary for one player, overall and split by weapon class (rifle / sniper / pistol / smg).
+
+    light=True computes only the HEADLINE numbers (for lobby averages)."""
+    out = _summary(bullets, bursts, footsteps, jumps, rounds, lobby, light)
     classes = {}
     if len(bursts) and "wclass" in bursts:
         for wc in MAIN_CLASSES:
             ub = bursts[bursts["wclass"] == wc]
             if len(ub) >= 3:
-                classes[wc] = _summary(bullets[bullets["wclass"] == wc], ub, footsteps, jumps, rounds)
+                classes[wc] = _summary(bullets[bullets["wclass"] == wc], ub, footsteps, jumps, rounds, light=light)
         n = len(bursts)
         out["weapon_mix"] = [{"wclass": wc, "fights": int((bursts["wclass"] == wc).sum()),
                               "share": round(float((bursts["wclass"] == wc).mean()), 3)} for wc in MAIN_CLASSES if (bursts["wclass"] == wc).any()]
@@ -246,21 +255,64 @@ def summarize(bullets: pd.DataFrame, bursts: pd.DataFrame, footsteps: int = 0, j
     return out
 
 
-def _summary(bullets: pd.DataFrame, bursts: pd.DataFrame, footsteps: int = 0, jumps: int = 0, rounds: int = 0,
-             lobby: dict | None = None) -> dict:
-    out = {"bullets": int(len(bullets)), "engagements": int(len(bursts))}
-    if bullets.empty or bursts.empty:
-        return out
-    bullets, bursts = bullets.copy(), bursts.copy()
-    for df, nums, bools in ((bullets, ["idx", "dist", "h_off", "v_off", "speed_ratio"], ["hit", "moving", "airborne", "ducking"]),
-                            (bursts, ["shots", "hits", "first_hit_n", "shots_to_kill", "stop_ms", "spray_moving", "dist"],
-                             ["killed", "hs_kill", "first_moving", "first_airborne", "crouch_spray"])):
+_NUMS_BULLETS = ["idx", "dist", "h_off", "v_off", "speed_ratio"]
+_BOOLS_BULLETS = ["hit", "moving", "airborne", "ducking"]
+_NUMS_BURSTS = ["shots", "hits", "first_hit_n", "shots_to_kill", "stop_ms", "spray_moving", "dist"]
+_BOOLS_BURSTS = ["killed", "hs_kill", "first_moving", "first_airborne", "crouch_spray"]
+
+
+def _typed(bullets: pd.DataFrame, bursts: pd.DataFrame):
+    """Copies with numeric / boolean columns converted once (frames already converted are returned as they are)."""
+    out = []
+    for df, nums, bools in ((bullets, _NUMS_BULLETS, _BOOLS_BULLETS), (bursts, _NUMS_BURSTS, _BOOLS_BURSTS)):
+        if df.attrs.get("typed"):
+            out.append(df)
+            continue
+        df = df.copy()
         for c in nums:
             if c in df:
                 df[c] = pd.to_numeric(df[c], errors="coerce").astype(float)
         for c in bools:
             if c in df:
                 df[c] = df[c].astype("boolean").fillna(False).astype(bool)
+        df.attrs["typed"] = True
+        out.append(df)
+    return out[0], out[1]
+
+
+def _headline(out: dict, bullets: pd.DataFrame, bursts: pd.DataFrame, jumps: int, rounds: int) -> dict:
+    """Only the HEADLINE numbers (same definitions as _summary); used for lobby averages."""
+    tb = bullets[bullets["dist"].notna()]
+    hits = bullets[bullets["hit"]]
+    head = int((hits["hitgroup"] == "head").sum()) if len(hits) else 0
+    out["accuracy"] = round(100 * float(tb["hit"].mean()), 1) if len(tb) else None
+    out["hs_hit_share"] = round(100 * float(head / max(len(hits), 1)), 1)
+    pl = tb[tb["dist"].between(150, 3500)]
+    first = pl[pl["idx"] == 1]
+    if len(first):
+        out["first_bullet_height"] = round(float(first["v_off"].median()), 1)
+        out["head_level_pct"] = round(100 * float(first["v_off"].between(55, 75).mean()), 1)
+    stops = bursts["stop_ms"].dropna()
+    out["stop_ms_median"] = round(float(stops.median())) if len(stops) else None
+    out["first_moving_pct"] = round(100 * float(bursts["first_moving"].mean()), 1)
+    out["first_bullet_hit_pct"] = round(100 * float((bursts["first_hit_n"] == 1).mean()), 1)
+    out["first_airborne_pct"] = round(100 * float(bursts["first_airborne"].mean()), 1)
+    sm = bursts["spray_moving"].dropna()
+    out["spray_moving_pct"] = round(100 * float(sm.mean()), 1) if len(sm) else None
+    long = bursts[bursts["shots"] >= 3]
+    out["crouch_spray_pct"] = round(100 * float(long["crouch_spray"].mean()), 1) if len(long) else None
+    out["jumps_per_round"] = round(jumps / rounds, 2) if rounds else None
+    return out
+
+
+def _summary(bullets: pd.DataFrame, bursts: pd.DataFrame, footsteps: int = 0, jumps: int = 0, rounds: int = 0,
+             lobby: dict | None = None, light: bool = False) -> dict:
+    out = {"bullets": int(len(bullets)), "engagements": int(len(bursts))}
+    if bullets.empty or bursts.empty:
+        return out
+    bullets, bursts = _typed(bullets, bursts)
+    if light:
+        return _headline(out, bullets, bursts, jumps, rounds)
     tb = bullets[bullets["dist"].notna()]          # aimed at an enemy
     hit = tb["hit"].astype(bool)
     # hitgroups
@@ -354,16 +406,20 @@ def match_aim(p):
 
 def player_summary(p, steamid: str, cache=None) -> dict:
     b, u, mv = cache or match_aim(p)
+    if len(b) and len(u):
+        b, u = _typed(b, u)            # convert once, not once per player
     rounds = int(len(p.rounds))
-    def one(sid):
+    def one(sid, light=False):
         m = mv[mv["steamid"] == sid]
-        return summarize(b[b["steamid"] == sid], u[u["steamid"] == sid],
-                         int(m["footsteps"].sum()) if len(m) else 0, int(m["jumps"].sum()) if len(m) else 0, rounds)
+        bs, us = b[b["steamid"] == sid], u[u["steamid"] == sid]
+        bs.attrs, us.attrs = dict(b.attrs), dict(u.attrs)
+        return summarize(bs, us, int(m["footsteps"].sum()) if len(m) else 0, int(m["jumps"].sum()) if len(m) else 0,
+                         rounds, light=light)
     out = one(steamid)
     # lobby averages of the headline numbers (all players in this match), overall and per weapon class
     lob = {"all": {k: [] for k in HEADLINE}}
-    for sid in set(u["steamid"]):
-        s = one(sid)
+    for sid in sorted(set(u["steamid"])):
+        s = one(sid, light=True)
         for scope, src in [("all", s)] + list(s.get("classes", {}).items()):
             d = lob.setdefault(scope, {k: [] for k in HEADLINE})
             for k in HEADLINE:

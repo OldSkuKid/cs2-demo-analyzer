@@ -4,7 +4,8 @@ from cs2analyzer import callouts
 
 
 def test_known_unknown_and_override(tmp_path, monkeypatch):
-    assert callouts.name("de_ancient", "Ruins") == "遺跡"
+    assert callouts.name("de_ancient", "House") == "遺跡"          # the small house by A site, not the map's "Ruins"
+    assert callouts.name("de_ancient", "Ruins") == "B 外"
     assert callouts.name("de_mirage", "PalaceInterior") == "A 二樓"
     assert callouts.name("de_mirage", "PalaceInterior", "en") == "Palace"
     assert callouts.name("de_whatever", "SomePlace") == "SomePlace"

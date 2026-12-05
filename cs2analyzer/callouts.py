@@ -9,7 +9,7 @@ Unknown places fall back to the raw name, so new maps still work.
 
 You can rename any place yourself in `~/.cs2analyzer/callouts.json`:
 
-    {"de_ancient": {"House": "A 區房子"}, "de_mirage": {"Stairs": {"zh": "跳台", "en": "Stairs"}}}
+    {"de_ancient": {"Ruins": "B 外圍"}, "de_mirage": {"Stairs": {"zh": "跳台", "en": "Stairs"}}}
 """
 from __future__ import annotations
 
@@ -98,9 +98,10 @@ CALLOUTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "LockerRoom": ("Locker Room", "更衣室", "警家往 A 包點的房間"),
     },
     "de_ancient": {
-        # names from cs2ai.cn's Ancient lineups (匪家 / 遺跡 / 甜甜圈 / A 廳 / B 長 / B 斜 / 黑屋)
-        "Ruins": ("Ruins", "遺跡", "匪家右側、往 B 長的廢墟"),
-        "TSideLower": ("B Lane", "B 長", "遺跡往 B 斜的長道"),
+        # names from cs2ai.cn's Ancient lineups (匪家 / 甜甜圈 / A 廳 / B 長 / B 斜 / 黑屋). 遺跡 is the small house
+        # beside A site (checked with a Perfect World player); the map's own "Ruins" is the T-side area towards B.
+        "Ruins": ("Outside B", "B 外", "匪家往 B 的外圍，接 B 長"),
+        "TSideLower": ("B Lane", "B 長", "B 外往 B 斜的長道"),
         "Ramp": ("B Ramp", "B 斜", "B 長上 B 包點的斜坡"),
         "SideEntrance": ("Cave", "黑屋", "中路通 B 包點的暗房（B 包黑屋口）"),
         "Alley": ("B Doors (CT)", "B 門", "警家往 B 包點"),
@@ -110,18 +111,47 @@ CALLOUTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "SideHall": ("Donut", "甜甜圈", "中路通 A 包點的側廳"),
         "MainHall": ("A Main", "A 廳", "匪家往 A 包點的主道"),
         "Outside": ("Outside A Main", "A 廳外", "匪家到 A 廳之間"),
-        "House": ("House", "A 區房子", "警家旁、A 包點附近的屋子"),
+        "House": ("House", "遺跡", "A 包點旁的小屋，從警家往 A 走的右手邊"),
         "Water": ("Water", "水區", "匪家旁的水道"),
         "Tunnel": ("T Tunnel", "匪口", "匪家出口的地道"),
     },
+    "de_anubis": {
+        # Chinese callouts from 急速電競's Anubis guide (sohu, 2022-12), matched to the map's place names by where
+        # players stand in real demos (T spawn south, CT spawn north, A east, B west)
+        "Ruins": ("Ruins", "遺跡", "匪家左側、B 通上方的平台"),
+        "OutsideLong": ("B Main", "B 通", "匪家往 B 的長道（B 外 / B 長）"),
+        "BackofB": ("Back of B", "B 平台", "B 包點後方（死點）"),
+        "Connector": ("B Connector to Water", "小黑屋", "B 包點通往水下"),
+        "Bricks": ("B Connector to CT Mid", "B 連接", "B 包點通往警中"),
+        "Alley": ("Alley", "巷道", "B 包點往警家的巷子"),
+        "SnipersNest": ("Sniper's Nest", "狙位", "巷道旁的狙擊位"),
+        "LowerTunnel": ("Tunnel", "隧道", "巷道通往警家"),
+        "CTSideUpper": ("CT Upper", "警家上", "警家靠 B 的一側"),
+        "Water": ("CT Water", "警家水道", "警家後方的水道"),
+        "Bridge": ("T Mid", "匪中", "出匪口左側、出遺跡右手的中路"),
+        "Street": ("T Exit", "匪口", "匪家右側的出口"),
+        "TStairs": ("T Stairs", "側梯", "匪口右側的樓梯，通往水下"),
+        "Canal": ("Canal", "水下", "地圖中間的運河，T 的關鍵控制區"),
+        "TSideUpper": ("A Jump / Boat", "A 跳台", "匪口一直往右，通往船和 A 大"),
+        "Main": ("A Main", "A 大", "通往 A 包點（A 外）"),
+        "Fountain": ("Fountain", "噴泉", "A 包點旁的噴泉"),
+        "Heaven": ("Heaven", "三樓", "A 包點上方的高台"),
+        "TunnelStairs": ("Spiral Stairs", "旋梯", "警家通往三樓的樓梯"),
+        "Tunnel": ("CT to A", "旋梯下", "警家往旋梯 / A 的通道"),
+        "Walkway": ("A Connector", "A 連接", "警中通往 A 包點"),
+        "MidDoors": ("Mid Doors", "中門", "中路通往警中的門"),
+        "Middle": ("Mid", "中路", "地圖中間"),
+        "PalaceInterior": ("CT Mid", "警中", "警家這側的中路"),
+    },
     "de_inferno": {
+        # names from the Perfect World CS site's Inferno callout guide (csgo.com.cn, 炼狱小镇报点一览)
         "Banana": ("Banana", "香蕉道", "匪家往 B 的長道"),
         "Construction": ("Construction", "石板", "香蕉道上方的工地"),
         "Bridge": ("Bridge", "橋", "中路的橋"),
         "Apartments": ("Apartments", "A 二樓", "匪家往 A 的二樓公寓"),
-        "Balcony": ("Balcony", "陽台", "A 二樓出口的陽台"),
+        "Balcony": ("Balcony", "A 陽台", "A 包點旁的陽台"),
         "BackAlley": ("Back Alley", "後花園", "A 二樓下方的巷子"),
-        "Library": ("Library", "書房", "A 包點警家側"),
+        "Library": ("Library", "圖書館", "A 包點警家側"),
         "Pit": ("Pit", "大坑", "A 包點旁的坑"),
         "Graveyard": ("Graveyard", "墓地", "A 包點旁的墓地"),
         "Quad": ("Quad", "三箱", "A 包點的箱子"),
@@ -133,6 +163,10 @@ CALLOUTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "Church": ("Church", "教堂", "B 包點旁"),
         "Fountain": ("Fountain", "噴泉", "B 包點的噴泉"),
         "Coffins": ("Coffins", "棺材", "B 包點的棺材"),
+        "Ruins": ("Ruins", "遺跡", "B 包點旁，CT 守 B 必查的位置"),
+        "Well": ("Well", "水井", "警家往 B 的水井"),
+        "Kitchen": ("Kitchen", "廚房", "匪家往 A 二樓旁"),
+        "CTSpawn": ("CT Spawn", "警家", "CT 出生點"),
     },
 }
 
@@ -167,6 +201,25 @@ def name(map_name: str | None, place: str | None, lang: str = "zh") -> str | Non
         return place
     e = _entry(map_name, place)
     return (e["zh"] if lang == "zh" else e["en"]) if e else place
+
+
+def set_name(map_name: str, place: str, zh: str | None) -> None:
+    """Rename a place in ~/.cs2analyzer/callouts.json (an empty name removes your rename)."""
+    f = Path(os.environ.get("CS2A_HOME", Path.home() / ".cs2analyzer")) / "callouts.json"
+    try:
+        data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    except (OSError, ValueError):
+        data = {}
+    m = data.setdefault(map_name, {})
+    zh = (zh or "").strip()
+    if zh:
+        m[place] = zh
+    else:
+        m.pop(place, None)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    global _overrides
+    _overrides = None
 
 
 def table(map_name: str, places=()) -> dict:

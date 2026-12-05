@@ -77,6 +77,14 @@ def player_overview(db: DB, steamid: str, maps: list[str] | None = None, last_n:
         pg = pg.merge(top_phase.reset_index(), on=["map", "side", "place"], how="left")
         pg["avg_t"] = pg["avg_t"].round(1)
         places = pg.sort_values(["deaths", "kd"], ascending=[False, True]).head(40).to_dict("records")
+        # exact spots (yours and the killer's) for the mini-map when hovering a place
+        spots = {}
+        for key, g in deaths.dropna(subset=["x", "y"]).groupby(["map", "side", "place"]):
+            g = g.tail(30)
+            spots[key] = [[round(float(a)), round(float(b)), None if pd.isna(c) else round(float(c)), None if pd.isna(d) else round(float(d))]
+                          for a, b, c, d in zip(g["x"], g["y"], g.get("killer_x", g["x"] * float("nan")), g.get("killer_y", g["y"] * float("nan")))]
+        for r in places:
+            r["spots"] = spots.get((r["map"], r["side"], r["place"]), [])
 
     # --- situation: man advantage / economy / post-plant
     sit = []
