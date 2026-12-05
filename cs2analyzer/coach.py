@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .callouts import map_label, name as callout, weapon_label
+from .constants import INSIGHT_CONFIG
 from .history import DB, player_history
 from .ratings import player_ratings
 
@@ -232,6 +233,18 @@ def _fmt_clip(r, caption_en: str, caption_zh: str, wpa_delta: float | None = Non
     }
 
 
+GREED_MIN_EVENTS = 4      # at least this many real re-peeks (and >= a third of the matches)
+GREED_MIN_KILLS = 30      # enough kills for a rate per kill to mean something
+GREED_LOBBY_RATIO = 1.25  # and more often per kill than the other players in the same matches
+
+
+def _is_greed(df: pd.DataFrame) -> pd.Series:
+    """Deaths that were a real re-peek after your own kill (see analysis._after_kill_kind), not traded."""
+    if df is None or not len(df) or "after_kill" not in df.columns:
+        return pd.Series(False, index=getattr(df, "index", None))
+    return (df["after_kill"] == "repeek") & ~df["traded"].fillna(True).astype(bool)
+
+
 def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: dict) -> tuple[list[dict], list[dict]]:
     ids = _ids(mids)
     n_matches = max(1, len(mids))
@@ -259,26 +272,46 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
     me_deaths = deaths[deaths["steamid"] == sid].copy() if len(deaths) else pd.DataFrame()
     me_kills = deaths[deaths["killer_steamid"] == sid].copy() if len(deaths) else pd.DataFrame()
 
-    # A. Greed Re-Peek: get a kill, then die untraded <= 5.5s in the same round
-    if len(me_kills) and len(me_deaths):
-        dk_map = {(r.match_id, int(r.round)): r for r in me_deaths.itertuples(index=False)}
+    # A. Greed Re-Peek. Each death soon after your own kill was classified from the replay positions when the
+    # demo was analyzed (who moved into the fight). Only real re-peeks count: you stepped out again while the
+    # enemy was holding still. Being swung on, mutual holds, the enemy trading you back in the same fight,
+    # last-alive / retake fights and grenade deaths are not greed.
+    if len(me_deaths) and "after_kill" in me_deaths.columns:
+        ak = me_deaths[me_deaths["after_kill"].notna()]
+        g_mask = _is_greed(me_deaths)
+        mine = me_deaths[g_mask]
+        kills_by = deaths.groupby("killer_steamid").size() if len(deaths) else pd.Series(dtype=float)
+        my_kills = int(kills_by.get(sid, 0))
+        my_rate = 100.0 * len(mine) / max(1, my_kills)
+        others = deaths[(deaths["steamid"] != sid) & _is_greed(deaths)]
+        lobby_rate = 100.0 * len(others) / max(1, int(kills_by.drop(sid, errors="ignore").sum()))
+        k_by_round = {}
+        for r in me_kills.itertuples(index=False):
+            k_by_round.setdefault((r.match_id, int(r.round)), []).append(float(r.t))
         greeds = []
+        for dr in mine.itertuples(index=False):
+            kt = [t for t in k_by_round.get((dr.match_id, int(dr.round)), []) if t < float(dr.t)]
+            greeds.append((max(kt) if kt else None, dr, abs(imp_map.get((dr.match_id, int(dr.round), sid), 14.0))))
         disciplined = []
         for r in me_kills.itertuples(index=False):
-            dr = dk_map.get((r.match_id, int(r.round)))
-            if dr is not None and 0 < float(dr.t) - float(r.t) <= 5.5 and not bool(dr.traded):
-                wpa_d = imp_map.get((r.match_id, int(r.round), sid), 14.0)
-                greeds.append((r, dr, wpa_d))
-            elif (r.match_id, int(r.round)) in pr_win_set and (dr is None or float(dr.t) - float(r.t) > 12.0):
+            d_r = me_deaths[(me_deaths["match_id"] == r.match_id) & (me_deaths["round"] == r.round)]
+            if (r.match_id, int(r.round)) in pr_win_set and (d_r.empty or float(d_r["t"].iloc[0]) - float(r.t) > 12.0):
                 disciplined.append(r)
-        if len(greeds) >= max(2, n_matches // 3):
+        kinds = ak["after_kill"].value_counts()
+        k_n = lambda key: int(kinds.get(key, 0))
+        flagged = (len(greeds) >= max(GREED_MIN_EVENTS, n_matches // 3) and my_kills >= GREED_MIN_KILLS
+                   and my_rate >= lobby_rate * GREED_LOBBY_RATIO)
+        if flagged:
             total_wpa_cost = sum(x[2] for x in greeds)
+            avg_cost = total_wpa_cost / len(greeds)
             rnds_lost = round((total_wpa_cost / 100.0) / n_matches, 2)
             rate_val = round(len(greeds) / n_matches, 2)
-            bad_clips = [_fmt_clip({"match_id": k.match_id, "map": k.map, "round": dr.round, "t": dr.t, "place": dr.place},
-                                   f"Killed at {k.t:.0f}s then re-peeked untraded at {dr.t:.0f}s",
-                                   f"{k.t:.0f}s 拿殺後貪第二槍，{dr.t:.0f}s 陣亡", -w)
-                         for k, dr, w in greeds[:2]]
+            bad_clips = [_fmt_clip({"match_id": dr.match_id, "map": dr.map, "round": dr.round, "t": dr.t, "place": dr.place},
+                                   (f"Kill at {kt:.0f}s, then stepped out again and died at {dr.t:.0f}s" if kt is not None
+                                    else f"Stepped out again after a kill and died at {dr.t:.0f}s"),
+                                   (f"{kt:.0f}s 拿殺後又主動拉出，{dr.t:.0f}s 陣亡" if kt is not None
+                                    else f"拿殺後又主動拉出，{dr.t:.0f}s 陣亡"), -w)
+                         for kt, dr, w in greeds[:2]]
             good_clips = ([_fmt_clip({"match_id": g.match_id, "map": g.map, "round": g.round, "t": g.t, "place": g.place},
                                      f"Got pick at {g.t:.0f}s, held discipline & won round",
                                      f"{g.t:.0f}s 拿殺後成功收住不貪槍，最終贏下這局") for g in disciplined[:1]])
@@ -286,12 +319,22 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
                 "key": "greed_repeek", "metric_key": "greed_repeek", "unit": "/場",
                 "current_val": rate_val, "target_val": round(max(0.2, rate_val * 0.4), 1), "direction": "lower",
                 "wpa_cost": round(total_wpa_cost / rounds, 2), "rounds_lost_per_match": max(0.25, rnds_lost),
-                "title": f"Over-peeking after a kill ({len(greeds)} times in {n_matches} matches)",
-                "title_zh": f"拿殺後「貪第二槍」送頭（{n_matches} 場發生 {len(greeds)} 次）",
-                "why": f"After getting a pick you re-peeked and died within 5.5s (killer not traded) {len(greeds)} times, handing back ~{total_wpa_cost:.0f}% win probability.",
-                "why_zh": f"你拿到擊殺後 5.5 秒內又主動拉出並陣亡、對手沒被換掉 {len(greeds)} 次，等於把剛賺到的 {total_wpa_cost:.0f}% 回合勝率原封不動吐回去。",
-                "action": "Rule after any opening/entry kill: immediately tuck or ask for a flash before taking duel #2.",
-                "action_zh": "建立鐵律：只要打掉第一個敵人，立刻回掩體報位或等隊友閃光，嚴禁無掩護連拉第二個架點位。",
+                "title": f"Re-peeking after a kill ({len(greeds)} times in {n_matches} matches)",
+                "title_zh": f"拿殺後「貪第二槍」（{n_matches} 場 {len(greeds)} 次）",
+                "why": (f"{len(ak)} times you died within 5.5 s of your own kill. The replay shows you stepped out again "
+                        f"into an enemy who was holding still {len(greeds)} times (nobody traded you). The rest were not "
+                        f"greed: swung on {k_n('swung')}, both peeking {k_n('both')}, mutual hold {k_n('duel')}, traded back "
+                        f"in the same fight {k_n('tradeback')}, last alive / retake {k_n('forced')}. "
+                        f"That is {my_rate:.1f} per 100 kills (others in your matches: {lobby_rate:.1f}). "
+                        f"Each one cost the round about {avg_cost:.0f}% win chance."),
+                "why_zh": (f"你拿殺後 5.5 秒內陣亡 {len(ak)} 次。看回放位置，其中 {len(greeds)} 次是你自己又移動拉出去、"
+                           f"對手原地架著把你打死（而且沒人幫你換回），這才算貪槍。其他不算：對手拉你 {k_n('swung')} 次、"
+                           f"雙方同時拉 {k_n('both')} 次、互架 {k_n('duel')} 次、同一波被對手補回 {k_n('tradeback')} 次、"
+                           f"殘局或回防不得不打 {k_n('forced')} 次。"
+                           f"等於每 100 個擊殺貪槍 {my_rate:.1f} 次（同場其他人 {lobby_rate:.1f} 次）。"
+                           f"每次平均讓這回合勝率掉約 {avg_cost:.0f}%。"),
+                "action": "After a kill, re-peek only with a flash, a teammate, or a new angle. Otherwise hold or fall back and call it.",
+                "action_zh": "拿殺後要再拉，先等閃光、隊友一起，或換一個角度；不然就原地架住或退回掩體報點。",
                 "film_room": {"mistakes": bad_clips, "good_contrast": good_clips},
             })
 
@@ -541,15 +584,7 @@ def _warmup_plan(ratings: dict, fixes: list[dict], top_map: str | None) -> list[
 def _eval_match_metric(metric_key: str, mid: str, m_pm: pd.DataFrame, m_deaths: pd.DataFrame,
                        m_kills: pd.DataFrame, m_bu: pd.DataFrame, m_ut: pd.DataFrame) -> float | None:
     if metric_key == "greed_repeek":
-        if m_kills.empty or m_deaths.empty:
-            return 0.0
-        dk_map = {int(r["round"]): r for _, r in m_deaths.iterrows()}
-        cnt = 0
-        for _, k in m_kills.iterrows():
-            dr = dk_map.get(int(k["round"]))
-            if dr is not None and 0 < float(dr["t"]) - float(k["t"]) <= 5.5 and not bool(dr["traded"]):
-                cnt += 1
-        return float(cnt)
+        return float(_is_greed(m_deaths).sum()) if len(m_deaths) else 0.0
     if metric_key == "advantage_throw":
         rnds = max(1, int(m_pm["rounds"].iloc[0])) if len(m_pm) else 1
         adv = m_deaths[(pd.to_numeric(m_deaths["adv"], errors="coerce").fillna(0) >= 1) & (~m_deaths["traded"].fillna(True).astype(bool))] if len(m_deaths) else m_deaths
@@ -591,7 +626,7 @@ def evaluate_missions(db: DB, sid: str) -> list[dict]:
     recent = h.tail(5)
     mids = list(recent["match_id"])
     ids = _ids(mids)
-    deaths = db.q(f'SELECT match_id, "round", t, traded, adv FROM deaths WHERE steamid = ? AND match_id IN ({ids}) AND killer_steamid IS NOT NULL', [sid])
+    deaths = db.q(f'SELECT match_id, "round", t, traded, adv, after_kill FROM deaths WHERE steamid = ? AND match_id IN ({ids}) AND killer_steamid IS NOT NULL', [sid])
     kills = db.q(f'SELECT match_id, "round", t FROM deaths WHERE killer_steamid = ? AND match_id IN ({ids})', [sid])
     bu = db.q(f"SELECT match_id, wclass, dist, first_moving, crouch_spray, pre_aim_deg, ttd_ms FROM bursts WHERE steamid = ? AND match_id IN ({ids})", [sid])
     ut = db.q(f"SELECT match_id, wasted FROM utility WHERE steamid = ? AND match_id IN ({ids})", [sid])
@@ -630,6 +665,14 @@ def evaluate_missions(db: DB, sid: str) -> list[dict]:
 CHEAT_MIN_ROUNDS = 15     # a role / duo hold needs this many rounds before it is advice
 CHEAT_MIN_FIGHTS = 12     # a spot needs this many kills + deaths before it is called strong or weak
 
+def _cheat_clips(df: pd.DataFrame, map_name: str, n: int = 3) -> list[dict]:
+    """Replay links for a cheat-sheet line: a few of the rounds behind it."""
+    if df is None or not len(df):
+        return []
+    rows = df.tail(n)
+    return [{"match_id": r.match_id, "map": map_name, "round": int(r.round), "t": round(float(r.t), 1)} for r in rows.itertuples(index=False)]
+
+
 def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) -> dict:
     from .habits import ROLE_LABELS, map_report
     from .synergy import synergy_report
@@ -642,10 +685,12 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
 
     h, mids = _match_list(db, sid, maps=[map_name], last_n=last_n)
     ids = _ids(mids)
-    deaths = db.q(f"""SELECT match_id, "round", t, side, place, traded, adv FROM deaths
+    deaths = db.q(f"""SELECT match_id, "round", t, side, place, traded, adv, mate_dist FROM deaths
                       WHERE steamid = ? AND match_id IN ({ids}) AND killer_steamid IS NOT NULL""", [sid])
-    kills = db.q(f"""SELECT match_id, "round", t, side, place FROM deaths
-                     WHERE killer_steamid = ? AND match_id IN ({ids})""", [sid])
+    # where YOU stood when you got the kill (the kills table), the same source as the map report's strong spots.
+    # (deaths.place of your victims is where THEY stood, which made one place look both strong and losing.)
+    kills = db.q(f"""SELECT match_id, "round", t, side, place FROM kills
+                     WHERE steamid = ? AND match_id IN ({ids})""", [sid])
     ut = db.q(f"SELECT side, type, place, wasted, enemies_blinded, enemy_dmg FROM utility WHERE steamid = ? AND match_id IN ({ids})", [sid])
 
     keep_doing, stop_doing, utility_duo = [], [], []
@@ -667,9 +712,12 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
     for sd_row in mdata.get("sides", []):
         sd = sd_row["side"]
         for sp in [x for x in sd_row.get("strong_places", []) if int(x["k"]) + int(x["d"]) >= CHEAT_MIN_FIGHTS][:1]:
+            kd_txt = f"{sp['kd']:.2f}" if pd.notna(sp["kd"]) else "∞"
+            kc = kills[(kills["side"] == sd) & (kills["place"] == sp["place"])].sort_values(["match_id", "round"]) if len(kills) else kills
             keep_doing.append({
-                "en": f"{sd} stronghold at {callout(map_name, sp['place'], 'en')}: {int(sp['k'])}K-{int(sp['d'])}D (K/D {sp['kd']:.2f}).",
-                "zh": f"{sd} 優勢點位 {callout(map_name, sp['place'], 'zh')}：{int(sp['k'])}殺-{int(sp['d'])}死（K/D {sp['kd']:.2f}）。",
+                "en": f"{sd} {callout(map_name, sp['place'], 'en')}: you win your fights here, {int(sp['k'])} kills and {int(sp['d'])} deaths (K/D {kd_txt}). Keep playing this spot.",
+                "zh": f"{sd} {callout(map_name, sp['place'], 'zh')}：你在這裡打得好，{int(sp['k'])} 殺 {int(sp['d'])} 死（K/D {kd_txt}）。這個位置可以繼續打。",
+                "clips": _cheat_clips(kc, map_name),
             })
 
     # Worst death spots & danger timing window
@@ -680,13 +728,32 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
         sp_k = kills[kills["place"].notna()].groupby(["side", "place"]).size().rename("k").reset_index() if len(kills) else pd.DataFrame(columns=["side", "place", "k"])
         sp_m = sp_d.merge(sp_k, on=["side", "place"], how="left").fillna({"k": 0})
         sp_m["kd"] = sp_m["k"] / sp_m["d"].clip(lower=1)
-        bad = sp_m[(sp_m["d"] + sp_m["k"] >= CHEAT_MIN_FIGHTS) & (sp_m["d"] >= max(5, len(mids)))].sort_values(["kd", "d"], ascending=[True, False])
+        # losing = clearly more deaths than kills there (the mirror of the map report's strong spots, so a place
+        # can never be listed as both)
+        bad = sp_m[(sp_m["d"] + sp_m["k"] >= CHEAT_MIN_FIGHTS) & (sp_m["d"] >= max(5, len(mids)))
+                   & (sp_m["d"] >= 1.5 * sp_m["k"])].sort_values(["kd", "d"], ascending=[True, False])
+        trade_r = float(INSIGHT_CONFIG.get("trade_range_units", 500.0))
         for row in bad.head(2).itertuples(index=False):
+            dd = deaths[(deaths["side"] == row.side) & (deaths["place"] == row.place)]
+            md = pd.to_numeric(dd["mate_dist"], errors="coerce")
+            alone = int((md.isna() | (md > trade_r)).sum())
+            untraded = int((~dd["traded"].fillna(True).astype(bool)).sum())
+            q1, q3 = float(dd["t"].quantile(0.25)), float(dd["t"].quantile(0.75))
+            n = int(row.d)
+            mostly_alone = alone * 2 >= n
             if worst_stop_zh is None:
-                worst_stop_zh = f"{row.side} {callout(map_name, row.place, 'zh')}"
+                worst_stop_zh = f"{row.side} {callout(map_name, row.place, 'zh')} " + ("別一個人去" if mostly_alone else "先丟道具再打")
+            tip_zh = "大多是一個人，下次帶隊友一起或先丟道具。" if mostly_alone else "多數時候隊友在附近，問題比較像是架槍角度或時機，先丟道具再打。"
+            tip_en = ("Mostly alone: next time go with a teammate or use utility first." if mostly_alone
+                      else "Usually a teammate was close, so it is more the angle or timing: use utility before taking the fight.")
             stop_doing.append({
-                "en": f"{row.side} {callout(map_name, row.place, 'en')} is a losing fight for you: {int(row.k)}K-{int(row.d)}D, deaths usually {row.avg_t:.0f}s after the round starts (freeze time over). Don't take it alone; bring utility or a teammate.",
-                "zh": f"{row.side} {callout(map_name, row.place, 'zh')} 對你是虧的位置：{int(row.k)}殺-{int(row.d)}死，通常在回合開始（凍結時間結束）後第 {row.avg_t:.0f} 秒陣亡。別一個人去，帶道具或隊友。",
+                "en": (f"{row.side} {callout(map_name, row.place, 'en')}: you lose your fights here, {int(row.k)} kills for {n} deaths. "
+                       f"Of those {n} deaths: {alone} with no teammate within ~{trade_r * 0.0254:.0f} m, {untraded} not traded; "
+                       f"half of them between {q1:.0f}s and {q3:.0f}s into the round (median {row.avg_t:.0f}s). {tip_en}"),
+                "zh": (f"{row.side} {callout(map_name, row.place, 'zh')}：你在這裡吃虧，{int(row.k)} 殺 {n} 死。"
+                       f"這 {n} 次死亡：{alone} 次身邊約 {trade_r * 0.0254:.0f} 公尺內沒有隊友，{untraded} 次沒人換回；"
+                       f"一半發生在開局後第 {q1:.0f}–{q3:.0f} 秒（中位數 {row.avg_t:.0f} 秒）。{tip_zh}"),
+                "clips": _cheat_clips(dd.sort_values(["match_id", "round"]), map_name),
             })
 
     # Best utility + Duo hold
@@ -719,7 +786,7 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
         mantra_en = f"{mantra_en.split('(')[0].strip()}. {stop_doing[0]['en'].split('(')[0].strip()}."
     mantra_zh = (f"本圖口訣：{keep_doing[0]['zh'].split('：')[0]}為主軸" if keep_doing else f"{map_label(map_name, 'zh')} 以穩住節奏為主")
     if worst_stop_zh:
-        mantra_zh += f"；{worst_stop_zh} 別一個人去。"
+        mantra_zh += f"；{worst_stop_zh}。"
     else:
         mantra_zh += "。"
 

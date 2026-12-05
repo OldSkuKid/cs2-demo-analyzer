@@ -181,7 +181,7 @@ Perfect World does not publish official callouts, so the defaults are the names 
 
 The app version is shown at the bottom of the sidebar and in **Settings**. Versions follow semantic versioning (MAJOR.MINOR.PATCH), and every change is listed in [CHANGELOG.md](CHANGELOG.md).
 
-To update, download the new zip from [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases), unzip it next to the old one and run its `start.bat`. Your history and settings live in `%USERPROFILE%\.cs2analyzer`, so they carry over. A new version re-parses your demos once in the background.
+To update, download the new zip from [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases), unzip it anywhere (next to the old one is fine) and run its `start.bat`. It reuses the Python environment in `%LOCALAPPDATA%\cs2-demo-analyzer\env` (shared by all versions) and only installs packages that are missing or outdated, and your history, settings and parsed demos in `%USERPROFILE%\.cs2analyzer`. Demos are not parsed again: a new version only re-analyzes your matches in the background, and they stay usable meanwhile. You can delete the old version's folder.
 
 Making a release:
 

@@ -4,6 +4,19 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.9.0] - 2026-12-05
+
+### Changed
+- Updating no longer re-parses your demos. Parsed demos are cached by parse format instead of by app version, so a new version reuses them (and adopts the cache of 1.8.0–1.8.2). It only re-analyzes your matches from that cache: a few seconds per match, several at once, newest first.
+- While that runs, all your matches stay visible and usable. The sidebar says "Updating analysis" instead of "Importing demos".
+- `start.bat` reuses an existing installation. The Python environment now lives in `%LOCALAPPDATA%\cs2-demo-analyzer\env` and is shared by every version. Every start checks each required package against what is installed (`scripts/env_setup.py`) and installs only what is missing or outdated, so nothing is reinstalled when nothing changed. On the first start after an older version, the packages of that version's `.venv` (in the same folder or a folder next to it) are copied into the shared environment instead of downloaded again.
+- Your data stays in `%USERPROFILE%\.cs2analyzer` (settings, history, parse cache), outside the app folder, as before.
+
+### Fixed
+- The coach's "re-peeking after a kill" (貪第二槍) advice showed for nearly every player, with an impossible number (e.g. "1598% win probability"). Every death within 5.5 s of your own kill is now classified from the replay positions: who moved into the fight in the half second before it started. Only a real re-peek counts (you moved out while your killer held still, and nobody traded you). Being swung on, both peeking, mutual holds, being traded back in the same fight (within 1 s of your kill), last-alive or retake fights and grenade deaths are no longer called greed. The advice shows the breakdown, a rate per 100 kills next to the other players in your matches, and the average win-chance cost per time instead of a sum. It only appears when you do it at least 4 times and more often than the lobby.
+- Map cheat sheet: a place could be listed as both a strong spot and a losing spot (e.g. CT 中路 16-7 and 8-7), because the losing list counted kills by where your victim stood. Both now count kills by where you stood, a losing spot needs clearly more deaths than kills, and the two lines are worded differently ("你在這裡打得好" vs "你在這裡吃虧"). A losing spot now shows the data behind it: how many of those deaths had no teammate within ~13 m, how many were not traded, and the time range of half of them. "Go with a teammate" is only said when most of those deaths really were alone. Every line has replay links to the rounds behind it.
+- New column `deaths.after_kill` is added in place: no history rebuild. Existing matches are re-analyzed once from the parse cache.
+
 ## [1.8.2] - 2026-12-05
 
 Fixes from the v1.8.1 audit.

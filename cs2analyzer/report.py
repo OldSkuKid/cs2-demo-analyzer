@@ -88,7 +88,7 @@ def analyze(data, player: str | None = None, cfg: dict | None = None, prepared=N
 
 
 def build_base_report(p, stats: pd.DataFrame | None = None, aim_cache=None, ut_df: pd.DataFrame | None = None,
-                      impacts_df: pd.DataFrame | None = None) -> dict:
+                      impacts_df: pd.DataFrame | None = None, insights_by_sid: dict | None = None) -> dict:
     """Build a player-agnostic cached report for instant first open of any match."""
     from .aim import all_players_summary
     from .economy import match_economy_timeline, player_match_wpa, round_impacts
@@ -120,10 +120,11 @@ def build_base_report(p, stats: pd.DataFrame | None = None, aim_cache=None, ut_d
         if sid in u_map:
             row["unused_util_avg"] = u_map[sid]["avg_on_death"]
 
-    insights_by_sid = {}
-    if not stats.empty:
-        for sid in stats["steamid"]:
-            insights_by_sid[sid] = generate_insights(p, sid, raw_places=True)
+    if insights_by_sid is None:
+        insights_by_sid = {}
+        if not stats.empty:
+            for sid in stats["steamid"]:
+                insights_by_sid[sid] = generate_insights(p, sid, raw_places=True)
 
     try:
         aim_by_sid = all_players_summary(p, cache=aim_cache)
