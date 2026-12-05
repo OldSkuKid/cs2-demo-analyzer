@@ -156,7 +156,7 @@ export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI, 
               return (
                 <div key={fx.key} className={`acc${isOpen ? ' open' : ''}`}>
                   <button className="acc-head" onClick={() => setOpenFix(isOpen ? -1 : i)}>
-                    <span className="chip bad">-{fmt(fx.rounds_lost_per_match, 2)} {t('rnds/match')}</span>
+                    <span className="chip bad" title={t('est_rounds_lost_tip')}>{t('est_rounds_lost', { n: fmt(fx.rounds_lost_per_match, 2) })}</span>
                     <span style={{ flex: 1, fontWeight: 750, textAlign: 'left' }}>{zh ? fx.title_zh : fx.title}</span>
                     <span className="muted" style={{ fontSize: '.82rem' }}>{isOpen ? '▲' : '▼'}</span>
                   </button>

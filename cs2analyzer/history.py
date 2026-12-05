@@ -27,7 +27,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
-from . import __version__
+from . import ANALYSIS_VERSION
 from .library import APP_DIR
 
 DB_PATH = APP_DIR / "history.duckdb"
@@ -209,11 +209,11 @@ def played_at(path) -> str:
 
 def has_match(db: DB, match_id: str) -> bool:
     r = db.q("SELECT analyzer_version FROM matches WHERE match_id = ?", [match_id])
-    return len(r) > 0 and r["analyzer_version"][0] == __version__
+    return len(r) > 0 and r["analyzer_version"][0] == ANALYSIS_VERSION
 
 
 def known_match_sizes(db: DB) -> dict[str, int]:
-    r = db.q("SELECT match_id, file_size FROM matches WHERE analyzer_version = ?", [__version__])
+    r = db.q("SELECT match_id, file_size FROM matches WHERE analyzer_version = ?", [ANALYSIS_VERSION])
     return {m: int(s or 0) for m, s in zip(r["match_id"], r["file_size"])}
 
 
@@ -299,7 +299,7 @@ def store_match(db: DB, R: dict) -> str:
             db.x(f"DELETE FROM {t} WHERE match_id = ?", [mid])
         db.x("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
             mid, path, R["file_name"], R["played_at"], map_name, R["source"], R["n_rounds"],
-            int(R["ts"]["A"]), int(R["ts"]["B"]), __version__,
+            int(R["ts"]["A"]), int(R["ts"]["B"]), ANALYSIS_VERSION,
             datetime.now().isoformat(timespec="seconds"), R["fsize"]])
         if not stats.empty:
             st = stats.copy()

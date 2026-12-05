@@ -9,7 +9,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__
+from . import ANALYSIS_VERSION
 
 APP_DIR = Path(os.environ.get("CS2A_HOME", Path.home() / ".cs2analyzer"))
 CACHE_DIR = APP_DIR / "cache"
@@ -173,7 +173,7 @@ def save_report_cache(match_id: str, report: dict) -> None:
     try:
         cdir = _cache_dir()
         cdir.mkdir(parents=True, exist_ok=True)
-        p = cdir / f"rep_{match_id}_v{__version__}.json.gz"
+        p = cdir / f"rep_{match_id}_v{ANALYSIS_VERSION}.json.gz"
         with gzip.open(p, "wt", encoding="utf-8") as fh:
             json.dump(report, fh, ensure_ascii=False)
     except Exception:
@@ -181,7 +181,7 @@ def save_report_cache(match_id: str, report: dict) -> None:
 
 
 def load_report_cache(match_id: str) -> dict | None:
-    p = _cache_dir() / f"rep_{match_id}_v{__version__}.json.gz"
+    p = _cache_dir() / f"rep_{match_id}_v{ANALYSIS_VERSION}.json.gz"
     if not p.exists():
         return None
     try:
@@ -204,7 +204,7 @@ def prune_old_cache() -> int:
         stale = False
         m = _REP_FILE_RE.match(f.name)
         if m:
-            stale = m.group(1) != __version__
+            stale = m.group(1) != ANALYSIS_VERSION
         elif (m := _FMT_FILE_RE.search(f.name)):
             stale = int(m.group(1)) != PARSE_FORMAT
         elif (m := _VER_FILE_RE.search(f.name)):

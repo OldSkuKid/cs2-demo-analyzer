@@ -49,11 +49,11 @@ def rule_early_deaths(p: Prepared, sid: str, raw_places: bool = False):
             sev = "high" if rate >= cfg["early_death_rate_high"] else "medium"
             out.append(_ins("timing", sev,
                 f"You died within the first {int(cfg['early_death_s'])}s on {side} side in {len(early)} of {len(rounds)} rounds"
-                f" ({rate:.0%}){where}, average {early['t'].mean():.1f}s. Early deaths leave your team playing 4v5 before "
-                f"they've used any utility — wait for a flash or a teammate before taking that fight.",
+                f" ({rate:.0%}){where}, average {early['t'].mean():.1f}s. Early deaths leave your team playing 4v5 for most of "
+                f"the round: wait for a flash or a teammate before taking that fight.",
                 early["round"], zh=(
                     f"{'T 方' if side == 'T' else 'CT 方'}有 {len(early)}/{len(rounds)} 回合（{rate:.0%}）你在開局 {int(cfg['early_death_s'])} 秒內陣亡"
-                    f"{where_zh}，平均 {early['t'].mean():.1f} 秒。過早陣亡讓隊伍在還沒用道具前就 4 打 5——"
+                    f"{where_zh}，平均 {early['t'].mean():.1f} 秒。過早陣亡讓隊伍大半回合都在 4 打 5，"
                     f"先等閃光或隊友再接這場對槍。"), side=side, avg_time=round(early["t"].mean(), 1), place=place, rate=round(rate, 2)))
     return out
 
@@ -208,11 +208,11 @@ def rule_team_pace(p: Prepared, sid: str):
             faster = "earlier" if l < w else "later"
             out.append(_ins("timing", "medium",
                 f"On T side, first contact came {abs(w-l):.0f}s {faster} in lost rounds ({l:.0f}s) than in won rounds ({w:.0f}s)."
-                + (" Your team tends to lose rounds where it takes contact early without utility." if l < w else
+                + (" Your team tends to lose the rounds where it takes contact early." if l < w else
                    " Slow, passive T rounds are costing you — commit to a plan earlier."),
                 lost, won_avg=round(w, 1), lost_avg=round(l, 1),
                 zh=(f"T 方輸的回合第一次接觸平均在 {l:.0f} 秒，贏的回合在 {w:.0f} 秒，相差 {abs(w-l):.0f} 秒。"
-                    + ("你們常在沒用道具前就太早接觸而輸掉回合。" if l < w else "太慢、太被動的 T 回合讓你們輸——早點決定戰術。"))))
+                    + ("你們太早接觸的回合比較常輸。" if l < w else "太慢、太被動的 T 回合讓你們輸——早點決定戰術。"))))
     return out
 
 

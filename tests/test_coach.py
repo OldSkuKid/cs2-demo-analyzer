@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from cs2analyzer import coach, history
+from cs2analyzer import audit, coach, history
 from cs2analyzer.context import PLACE_CELL
 from synthetic import Builder
 
@@ -99,6 +99,8 @@ def test_coach_hub_root_causes_film_room_missions_cheatsheet_and_ai(tmp_path):
     assert hub["matches"] == 4
     assert hub["win_vs_loss"]["available"] is True and hub["win_vs_loss"]["wins"] == 2
     keys = {f["key"] for f in hub["roi_fixes"]}
+    # every card's numbers, example clips and wording match the data behind it
+    assert audit.check_hub(db, "1", hub) == []
     assert "greed_repeek" in keys or "early_dry_peek" in keys
     assert any(f["key"] == "crouch_long" for f in hub["roi_fixes"])
     assert sum(w["mins"] for w in hub["warmup_plan"]) == 10
@@ -124,6 +126,7 @@ def test_coach_hub_root_causes_film_room_missions_cheatsheet_and_ai(tmp_path):
         cs = coach.map_cheat_sheet(db, "1", "de_ancient")
     assert cs["matches"] == 4 and cs["mantra_zh"]
     assert cs["keep_doing"] or cs["stop_doing"]
+    assert audit.check_cheat_sheet(db, "1", cs) == []
 
     # AI Dossier + Mocked Ollama call
     dos = coach.build_dossier_markdown(db, "1", lang="zh")
