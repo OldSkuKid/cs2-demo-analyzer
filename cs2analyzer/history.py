@@ -46,7 +46,7 @@ _INT = {"rounds", "rounds_won", "kills", "deaths", "assists", "opening_kills", "
 
 DEATH_COLS = ["round", "tick", "t", "phase", "post_plant", "steamid", "name", "side", "place", "x", "y", "killer",
               "killer_steamid", "killer_x", "killer_y", "killer_place", "killer_weapon", "weapon", "headshot", "distance",
-              "team_alive", "enemy_alive", "adv", "buy", "traded", "tags", "mate_dist"]
+              "team_alive", "enemy_alive", "adv", "buy", "traded", "tags", "mate_dist", "after_kill"]
 KILL_COLS = ["round", "t", "phase", "steamid", "side", "place", "x", "y", "weapon", "headshot", "victim_steamid"]
 BULLET_DB_COLS = ["round", "steamid", "weapon", "wclass", "burst", "idx", "dist", "h_off", "v_off", "hit", "hitgroup",
                   "speed_ratio", "moving", "airborne", "ducking"]
@@ -83,7 +83,7 @@ def _schema() -> str:
         phase VARCHAR, post_plant BOOLEAN, steamid VARCHAR, name VARCHAR, side VARCHAR, place VARCHAR, x DOUBLE, y DOUBLE,
         killer VARCHAR, killer_steamid VARCHAR, killer_x DOUBLE, killer_y DOUBLE, killer_place VARCHAR,
         killer_weapon VARCHAR, weapon VARCHAR, headshot BOOLEAN, distance DOUBLE, team_alive INTEGER,
-        enemy_alive INTEGER, adv INTEGER, buy VARCHAR, traded BOOLEAN, tags VARCHAR, mate_dist DOUBLE);
+        enemy_alive INTEGER, adv INTEGER, buy VARCHAR, traded BOOLEAN, tags VARCHAR, mate_dist DOUBLE, after_kill VARCHAR);
     CREATE TABLE IF NOT EXISTS kills (match_id VARCHAR, map VARCHAR, "round" INTEGER, t DOUBLE, phase VARCHAR,
         steamid VARCHAR, side VARCHAR, place VARCHAR, x DOUBLE, y DOUBLE, weapon VARCHAR, headshot BOOLEAN,
         victim_steamid VARCHAR);
@@ -140,7 +140,19 @@ class DB:
                 self.con.execute(f"DROP TABLE IF EXISTS {t}")
             self.con.execute("INSERT OR REPLACE INTO meta VALUES ('schema', ?)", [SCHEMA_VERSION])
         self.con.execute(_schema())
+        self._add_columns()
         self._migrate_tracked()
+
+    # Columns added after a release: added in place (no history rebuild); matches stored without them are
+    # marked for a quick re-analysis (parsed demos are reused, nothing is imported again).
+    _ADDED_COLUMNS = [("deaths", "after_kill", "VARCHAR")]
+
+    def _add_columns(self):
+        for table, col, typ in self._ADDED_COLUMNS:
+            have = {r[0] for r in self.con.execute(f"DESCRIBE {table}").fetchall()}
+            if col not in have:
+                self.con.execute(f'ALTER TABLE {table} ADD COLUMN "{col}" {typ}')
+                self.con.execute("UPDATE matches SET analyzer_version = 'needs-update'")
 
     def _migrate_tracked(self):
         legacy = self.path.parent / LEGACY_SQLITE.name

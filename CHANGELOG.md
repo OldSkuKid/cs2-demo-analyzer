@@ -12,6 +12,10 @@ Any version change re-parses demos and re-imports the history automatically on f
 - `start.bat` reuses an existing installation. The Python environment now lives in `%LOCALAPPDATA%\cs2-demo-analyzer\env` and is shared by every version. Every start checks each required package against what is installed (`scripts/env_setup.py`) and installs only what is missing or outdated, so nothing is reinstalled when nothing changed. On the first start after an older version, the packages of that version's `.venv` (in the same folder or a folder next to it) are copied into the shared environment instead of downloaded again.
 - Your data stays in `%USERPROFILE%\.cs2analyzer` (settings, history, parse cache), outside the app folder, as before.
 
+### Fixed
+- The coach's "re-peeking after a kill" (貪第二槍) advice showed for nearly every player, with an impossible number (e.g. "1598% win probability"). Every death within 5.5 s of your own kill is now classified from the replay positions: who moved into the fight in the half second before it started. Only a real re-peek counts (you moved out while your killer held still, and nobody traded you). Being swung on, both peeking, mutual holds, being traded back in the same fight (within 1 s of your kill), last-alive or retake fights and grenade deaths are no longer called greed. The advice shows the breakdown, a rate per 100 kills next to the other players in your matches, and the average win-chance cost per time instead of a sum. It only appears when you do it at least 4 times and more often than the lobby.
+- New column `deaths.after_kill` is added in place: no history rebuild. Existing matches are re-analyzed once from the parse cache.
+
 ## [1.8.2] - 2026-12-05
 
 Fixes from the v1.8.1 audit.

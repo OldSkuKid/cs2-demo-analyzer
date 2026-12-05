@@ -564,6 +564,105 @@ def _nearest_mate_dist(p: Prepared, d: pd.DataFrame) -> dict:
     return out
 
 
+AFTER_KILL_WINDOW_S = 5.5     # a death this soon after your own kill is looked at as a possible re-peek
+_AK_LOOK_S = 0.5              # speeds are measured over the half second before the fight started
+_AK_PEEK_SPEED = 100.0        # units/s: moving (a peek or swing); walking is ~130, running ~220-250
+_AK_HOLD_SPEED = 60.0         # units/s: holding still (or a tiny adjustment)
+_AK_SAME_FIGHT_S = 1.0        # the fight started less than this after your kill: same fight, the enemy traded you back
+_UTIL_KILL = {"hegrenade", "inferno", "molotov", "incgrenade", "flashbang", "smokegrenade", "decoy"}
+
+
+def _after_kill_kind(p: Prepared, d: pd.DataFrame, team_alive: dict) -> dict:
+    """For deaths (index of d) that came within AFTER_KILL_WINDOW_S of the victim's own kill in that round,
+    say what actually happened. The fight starts at the first damage between the two players (else the death).
+    Who peeked is read from the replay frames (~8 per second): the peeker is the one moving in the half second
+    before the fight, the holder is the one standing still. A peek is usually a sideways step out of cover,
+    so speed is used, not the direction.
+      repeek   - you moved into the fight while your killer was holding still: a real re-peek after your kill
+      swung    - you were holding still and the enemy swung on you / pushed your spot
+      both     - you both moved into the fight at the same time
+      duel     - you both stood still: an angle you were both holding (often long range)
+      tradeback- the fight started within 1 s of your kill: same fight, the enemy simply traded you back
+      forced   - you were the last one alive, or a CT retake after the plant: you had to take the fight
+      utility  - killed by a grenade or fire
+    Deaths with no own kill shortly before are not in the result."""
+    if d.empty:
+        return {}
+    tr = float(p.data.tickrate or 64)
+    k = p.deaths[p.deaths["enemy_kill"] & ~p.deaths["after_end"]][["round", "tick", "attacker_steamid"]]
+    kills_by = {key: np.sort(g["tick"].to_numpy()) for key, g in k.groupby(["round", "attacker_steamid"], sort=False)}
+    h = p.hurts[p.hurts["enemy_dmg"]][["tick", "attacker_steamid", "user_steamid"]] if len(p.hurts) else None
+    hurt_by = {}
+    if h is not None and len(h):
+        for (a_, u_), g in h.groupby(["attacker_steamid", "user_steamid"], sort=False):
+            pair = tuple(sorted((str(a_), str(u_))))
+            hurt_by.setdefault(pair, []).extend(g["tick"].tolist())
+        hurt_by = {k_: np.sort(np.array(v_)) for k_, v_ in hurt_by.items()}
+    fr = p.data.get_frames() if hasattr(p.data, "get_frames") else None
+    pos = {}
+    if fr is not None and not fr.empty:
+        f = fr[["tick", "steamid", "X", "Y"]].dropna()
+        pos = {s_: (g["tick"].to_numpy(), g["X"].to_numpy(), g["Y"].to_numpy()) for s_, g in f.groupby("steamid", sort=False)}
+    plant_tick = dict(zip(p.plants["round"], p.plants["tick"])) if len(p.plants) else {}
+
+    def at(sid, tick):
+        tv = pos.get(sid)
+        if tv is None:
+            return None
+        i = np.searchsorted(tv[0], tick, side="right") - 1
+        if i < 0 or tick - tv[0][i] > tr / 2:
+            return None
+        return float(tv[1][i]), float(tv[2][i])
+
+    def speed(sid, t1):
+        t0 = t1 - int(_AK_LOOK_S * tr)
+        a_, b_ = at(sid, t0), at(sid, t1)
+        if a_ is None or b_ is None:
+            return None
+        return float(np.hypot(b_[0] - a_[0], b_[1] - a_[1])) / _AK_LOOK_S
+
+    out = {}
+    for i, x in d.iterrows():
+        rn, me, tk = int(x["round"]), x["user_steamid"], int(x["tick"])
+        kt = kills_by.get((rn, me))
+        if kt is None:
+            continue
+        prev = kt[(kt < tk) & (kt >= tk - AFTER_KILL_WINDOW_S * tr)]
+        if not len(prev):
+            continue
+        if str(x.get("weapon") or "") in _UTIL_KILL:
+            out[i] = "utility"
+            continue
+        pt = plant_tick.get(rn)
+        if team_alive.get(i) == 1 or (x.get("user_side") == "CT" and pt is not None and pt < tk):
+            out[i] = "forced"
+            continue
+        enemy = x.get("attacker_steamid")
+        start = tk
+        hb = hurt_by.get(tuple(sorted((str(me), str(enemy)))))
+        if hb is not None:
+            hs = hb[(hb > prev.max()) & (hb <= tk)]
+            if len(hs):
+                start = int(hs.min())
+        if start - int(prev.max()) < _AK_SAME_FIGHT_S * tr:
+            out[i] = "tradeback"
+            continue
+        vs, es = speed(me, start), speed(enemy, start)
+        if vs is None or es is None:
+            continue
+        if vs >= _AK_PEEK_SPEED and es < _AK_HOLD_SPEED:
+            out[i] = "repeek"
+        elif es >= _AK_PEEK_SPEED and vs < _AK_HOLD_SPEED:
+            out[i] = "swung"
+        elif vs >= _AK_PEEK_SPEED and es >= _AK_PEEK_SPEED:
+            out[i] = "both"
+        elif vs < _AK_HOLD_SPEED and es < _AK_HOLD_SPEED:
+            out[i] = "duel"
+        else:
+            out[i] = "repeek" if vs >= es + 40 else "swung" if es >= vs + 40 else "duel"
+    return out
+
+
 def death_context(p: Prepared) -> pd.DataFrame:
     cached = getattr(p, "_death_context", None)
     if cached is not None:
@@ -602,6 +701,7 @@ def _death_context(p: Prepared) -> pd.DataFrame:
     blinds_by = {s: g for s, g in blinds.groupby("user_steamid", sort=False)} if len(blinds) else {}
 
     mate_dist = _nearest_mate_dist(p, d)
+    after_kill = _after_kill_kind(p, d, dict(zip(d.index, d["team_alive"])))
     trade_range = p.cfg.get("trade_range_units", 1000.0)
 
     rows = []
@@ -668,6 +768,7 @@ def _death_context(p: Prepared) -> pd.DataFrame:
             "distance": x["distance"], "team_alive": x["team_alive"], "enemy_alive": x["enemy_alive"], "adv": adv,
             "buy": buys.get((int(x["round"]), x["user_side"])), "traded": bool(x["traded"]), "tags": tags,
             "mate_dist": None if md is None else round(float(md)),
+            "after_kill": after_kill.get(x.name),
         })
     return pd.DataFrame(rows)
 

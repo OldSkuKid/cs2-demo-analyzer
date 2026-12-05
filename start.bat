@@ -26,6 +26,11 @@ echo First run of this version: setting up the shared Python environment...
 "%PYEXE%" scripts\env_setup.py adopt
 
 :check
+REM an earlier 1.9.0 test build installed the app itself into the environment: remove that, the app runs from this folder
+if exist "%ENVDIR%\installed-from.txt" (
+  "%PYEXE%" -m pip uninstall -y -q cs2-demo-analyzer >nul 2>nul
+  del "%ENVDIR%\installed-from.txt" "%ENVDIR%\installed-pyproject.toml" >nul 2>nul
+)
 "%PYEXE%" scripts\env_setup.py check > "%TODO%"
 if %errorlevel%==0 goto run
 if %errorlevel%==2 (echo Python 3.11+ is required: https://www.python.org/downloads/ & pause & exit /b 1)

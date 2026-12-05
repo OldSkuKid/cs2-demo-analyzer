@@ -232,6 +232,18 @@ def _fmt_clip(r, caption_en: str, caption_zh: str, wpa_delta: float | None = Non
     }
 
 
+GREED_MIN_EVENTS = 4      # at least this many real re-peeks (and >= a third of the matches)
+GREED_MIN_KILLS = 30      # enough kills for a rate per kill to mean something
+GREED_LOBBY_RATIO = 1.25  # and more often per kill than the other players in the same matches
+
+
+def _is_greed(df: pd.DataFrame) -> pd.Series:
+    """Deaths that were a real re-peek after your own kill (see analysis._after_kill_kind), not traded."""
+    if df is None or not len(df) or "after_kill" not in df.columns:
+        return pd.Series(False, index=getattr(df, "index", None))
+    return (df["after_kill"] == "repeek") & ~df["traded"].fillna(True).astype(bool)
+
+
 def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: dict) -> tuple[list[dict], list[dict]]:
     ids = _ids(mids)
     n_matches = max(1, len(mids))
@@ -259,26 +271,45 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
     me_deaths = deaths[deaths["steamid"] == sid].copy() if len(deaths) else pd.DataFrame()
     me_kills = deaths[deaths["killer_steamid"] == sid].copy() if len(deaths) else pd.DataFrame()
 
-    # A. Greed Re-Peek: get a kill, then die untraded <= 5.5s in the same round
-    if len(me_kills) and len(me_deaths):
-        dk_map = {(r.match_id, int(r.round)): r for r in me_deaths.itertuples(index=False)}
+    # A. Greed Re-Peek. Each death soon after your own kill was classified from the replay positions when the
+    # demo was analyzed (who moved into the fight). Only real re-peeks count: you stepped out again while the
+    # enemy was holding still. Being swung on, mutual holds, the enemy trading you back in the same fight,
+    # last-alive / retake fights and grenade deaths are not greed.
+    if len(me_deaths) and "after_kill" in me_deaths.columns:
+        ak = me_deaths[me_deaths["after_kill"].notna()]
+        g_mask = _is_greed(me_deaths)
+        mine = me_deaths[g_mask]
+        kills_by = deaths.groupby("killer_steamid").size() if len(deaths) else pd.Series(dtype=float)
+        my_kills = int(kills_by.get(sid, 0))
+        my_rate = 100.0 * len(mine) / max(1, my_kills)
+        others = deaths[(deaths["steamid"] != sid) & _is_greed(deaths)]
+        lobby_rate = 100.0 * len(others) / max(1, int(kills_by.drop(sid, errors="ignore").sum()))
+        k_by_round = {}
+        for r in me_kills.itertuples(index=False):
+            k_by_round.setdefault((r.match_id, int(r.round)), []).append(float(r.t))
         greeds = []
+        for dr in mine.itertuples(index=False):
+            kt = [t for t in k_by_round.get((dr.match_id, int(dr.round)), []) if t < float(dr.t)]
+            greeds.append((max(kt) if kt else None, dr, abs(imp_map.get((dr.match_id, int(dr.round), sid), 14.0))))
         disciplined = []
         for r in me_kills.itertuples(index=False):
-            dr = dk_map.get((r.match_id, int(r.round)))
-            if dr is not None and 0 < float(dr.t) - float(r.t) <= 5.5 and not bool(dr.traded):
-                wpa_d = imp_map.get((r.match_id, int(r.round), sid), 14.0)
-                greeds.append((r, dr, wpa_d))
-            elif (r.match_id, int(r.round)) in pr_win_set and (dr is None or float(dr.t) - float(r.t) > 12.0):
+            d_r = me_deaths[(me_deaths["match_id"] == r.match_id) & (me_deaths["round"] == r.round)]
+            if (r.match_id, int(r.round)) in pr_win_set and (d_r.empty or float(d_r["t"].iloc[0]) - float(r.t) > 12.0):
                 disciplined.append(r)
-        if len(greeds) >= max(2, n_matches // 3):
+        if (len(greeds) >= max(GREED_MIN_EVENTS, n_matches // 3) and my_kills >= GREED_MIN_KILLS
+                and my_rate >= lobby_rate * GREED_LOBBY_RATIO):
+            kinds = ak["after_kill"].value_counts()
+            k_n = lambda key: int(kinds.get(key, 0))
             total_wpa_cost = sum(x[2] for x in greeds)
+            avg_cost = total_wpa_cost / len(greeds)
             rnds_lost = round((total_wpa_cost / 100.0) / n_matches, 2)
             rate_val = round(len(greeds) / n_matches, 2)
-            bad_clips = [_fmt_clip({"match_id": k.match_id, "map": k.map, "round": dr.round, "t": dr.t, "place": dr.place},
-                                   f"Killed at {k.t:.0f}s then re-peeked untraded at {dr.t:.0f}s",
-                                   f"{k.t:.0f}s 拿殺後貪第二槍，{dr.t:.0f}s 陣亡", -w)
-                         for k, dr, w in greeds[:2]]
+            bad_clips = [_fmt_clip({"match_id": dr.match_id, "map": dr.map, "round": dr.round, "t": dr.t, "place": dr.place},
+                                   (f"Kill at {kt:.0f}s, then stepped out again and died at {dr.t:.0f}s" if kt is not None
+                                    else f"Stepped out again after a kill and died at {dr.t:.0f}s"),
+                                   (f"{kt:.0f}s 拿殺後又主動拉出，{dr.t:.0f}s 陣亡" if kt is not None
+                                    else f"拿殺後又主動拉出，{dr.t:.0f}s 陣亡"), -w)
+                         for kt, dr, w in greeds[:2]]
             good_clips = ([_fmt_clip({"match_id": g.match_id, "map": g.map, "round": g.round, "t": g.t, "place": g.place},
                                      f"Got pick at {g.t:.0f}s, held discipline & won round",
                                      f"{g.t:.0f}s 拿殺後成功收住不貪槍，最終贏下這局") for g in disciplined[:1]])
@@ -286,12 +317,22 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
                 "key": "greed_repeek", "metric_key": "greed_repeek", "unit": "/場",
                 "current_val": rate_val, "target_val": round(max(0.2, rate_val * 0.4), 1), "direction": "lower",
                 "wpa_cost": round(total_wpa_cost / rounds, 2), "rounds_lost_per_match": max(0.25, rnds_lost),
-                "title": f"Over-peeking after a kill ({len(greeds)} times in {n_matches} matches)",
-                "title_zh": f"拿殺後「貪第二槍」送頭（{n_matches} 場發生 {len(greeds)} 次）",
-                "why": f"After getting a pick you re-peeked and died within 5.5s (killer not traded) {len(greeds)} times, handing back ~{total_wpa_cost:.0f}% win probability.",
-                "why_zh": f"你拿到擊殺後 5.5 秒內又主動拉出並陣亡、對手沒被換掉 {len(greeds)} 次，等於把剛賺到的 {total_wpa_cost:.0f}% 回合勝率原封不動吐回去。",
-                "action": "Rule after any opening/entry kill: immediately tuck or ask for a flash before taking duel #2.",
-                "action_zh": "建立鐵律：只要打掉第一個敵人，立刻回掩體報位或等隊友閃光，嚴禁無掩護連拉第二個架點位。",
+                "title": f"Re-peeking after a kill ({len(greeds)} times in {n_matches} matches)",
+                "title_zh": f"拿殺後「貪第二槍」（{n_matches} 場 {len(greeds)} 次）",
+                "why": (f"{len(ak)} times you died within 5.5 s of your own kill. The replay shows you stepped out again "
+                        f"into an enemy who was holding still {len(greeds)} times (nobody traded you). The rest were not "
+                        f"greed: swung on {k_n('swung')}, both peeking {k_n('both')}, mutual hold {k_n('duel')}, traded back "
+                        f"in the same fight {k_n('tradeback')}, last alive / retake {k_n('forced')}. "
+                        f"That is {my_rate:.1f} per 100 kills (others in your matches: {lobby_rate:.1f}). "
+                        f"Each one cost the round about {avg_cost:.0f}% win chance."),
+                "why_zh": (f"你拿殺後 5.5 秒內陣亡 {len(ak)} 次。看回放位置，其中 {len(greeds)} 次是你自己又移動拉出去、"
+                           f"對手原地架著把你打死（而且沒人幫你換回），這才算貪槍。其他不算：對手拉你 {k_n('swung')} 次、"
+                           f"雙方同時拉 {k_n('both')} 次、互架 {k_n('duel')} 次、同一波被對手補回 {k_n('tradeback')} 次、"
+                           f"殘局或回防不得不打 {k_n('forced')} 次。"
+                           f"等於每 100 個擊殺貪槍 {my_rate:.1f} 次（同場其他人 {lobby_rate:.1f} 次）。"
+                           f"每次平均讓這回合勝率掉約 {avg_cost:.0f}%。"),
+                "action": "After a kill, re-peek only with a flash, a teammate, or a new angle. Otherwise hold or fall back and call it.",
+                "action_zh": "拿殺後要再拉，先等閃光、隊友一起，或換一個角度；不然就原地架住或退回掩體報點。",
                 "film_room": {"mistakes": bad_clips, "good_contrast": good_clips},
             })
 
@@ -541,15 +582,7 @@ def _warmup_plan(ratings: dict, fixes: list[dict], top_map: str | None) -> list[
 def _eval_match_metric(metric_key: str, mid: str, m_pm: pd.DataFrame, m_deaths: pd.DataFrame,
                        m_kills: pd.DataFrame, m_bu: pd.DataFrame, m_ut: pd.DataFrame) -> float | None:
     if metric_key == "greed_repeek":
-        if m_kills.empty or m_deaths.empty:
-            return 0.0
-        dk_map = {int(r["round"]): r for _, r in m_deaths.iterrows()}
-        cnt = 0
-        for _, k in m_kills.iterrows():
-            dr = dk_map.get(int(k["round"]))
-            if dr is not None and 0 < float(dr["t"]) - float(k["t"]) <= 5.5 and not bool(dr["traded"]):
-                cnt += 1
-        return float(cnt)
+        return float(_is_greed(m_deaths).sum()) if len(m_deaths) else 0.0
     if metric_key == "advantage_throw":
         rnds = max(1, int(m_pm["rounds"].iloc[0])) if len(m_pm) else 1
         adv = m_deaths[(pd.to_numeric(m_deaths["adv"], errors="coerce").fillna(0) >= 1) & (~m_deaths["traded"].fillna(True).astype(bool))] if len(m_deaths) else m_deaths
@@ -591,7 +624,7 @@ def evaluate_missions(db: DB, sid: str) -> list[dict]:
     recent = h.tail(5)
     mids = list(recent["match_id"])
     ids = _ids(mids)
-    deaths = db.q(f'SELECT match_id, "round", t, traded, adv FROM deaths WHERE steamid = ? AND match_id IN ({ids}) AND killer_steamid IS NOT NULL', [sid])
+    deaths = db.q(f'SELECT match_id, "round", t, traded, adv, after_kill FROM deaths WHERE steamid = ? AND match_id IN ({ids}) AND killer_steamid IS NOT NULL', [sid])
     kills = db.q(f'SELECT match_id, "round", t FROM deaths WHERE killer_steamid = ? AND match_id IN ({ids})', [sid])
     bu = db.q(f"SELECT match_id, wclass, dist, first_moving, crouch_spray, pre_aim_deg, ttd_ms FROM bursts WHERE steamid = ? AND match_id IN ({ids})", [sid])
     ut = db.q(f"SELECT match_id, wasted FROM utility WHERE steamid = ? AND match_id IN ({ids})", [sid])
