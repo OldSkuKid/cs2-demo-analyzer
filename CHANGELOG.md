@@ -9,7 +9,7 @@ Any version change re-parses demos and re-imports the history automatically on f
 ### Changed
 - Updating no longer re-parses your demos. Parsed demos are cached by parse format instead of by app version, so a new version reuses them (and adopts the cache of 1.8.0–1.8.2). It only re-analyzes your matches from that cache: a few seconds per match, several at once, newest first.
 - While that runs, all your matches stay visible and usable. The sidebar says "Updating analysis" instead of "Importing demos".
-- `start.bat` reuses an existing installation. The Python environment now lives in `%LOCALAPPDATA%\cs2-demo-analyzer\env` and is shared by every version, so unzipping a new version anywhere and running its `start.bat` takes seconds. Only a dependency change installs packages. (The first start of 1.9.0 builds this shared environment once.)
+- `start.bat` reuses an existing installation. The Python environment now lives in `%LOCALAPPDATA%\cs2-demo-analyzer\env` and is shared by every version. Every start checks each required package against what is installed (`scripts/env_setup.py`) and installs only what is missing or outdated, so nothing is reinstalled when nothing changed. On the first start after an older version, the packages of that version's `.venv` (in the same folder or a folder next to it) are copied into the shared environment instead of downloaded again.
 - Your data stays in `%USERPROFILE%\.cs2analyzer` (settings, history, parse cache), outside the app folder, as before.
 
 ## [1.8.2] - 2026-12-05
