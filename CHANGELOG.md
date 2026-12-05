@@ -16,6 +16,8 @@ Any version change re-parses demos and re-imports the history automatically on f
 - Inferno names follow the Perfect World site's Inferno guide (圖書館, A 陽台, 遺跡, 水井, 廚房).
 
 ### Added
+- 對槍習慣 → 你是怎麼死的: each death sorted into a duel you lost, killed by a second enemy while shooting someone
+  else, died without firing (enemy in front), or shot from the side or behind, next to the lobby, with rounds to rewatch.
 - Chinese callouts for Anubis.
 - Settings → 報點名稱: rename any place to the callout you use; the whole app uses it.
 - Hovering a death place or a grenade landing spot marks the exact spots on the mini-map (where you died and where

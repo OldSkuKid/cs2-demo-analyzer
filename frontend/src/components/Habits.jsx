@@ -75,11 +75,11 @@ export function MapsPanel({ h }) {
 }
 
 // ------------------------------------------------------------------ engagement habits
-function Versus({ me, lobby, n }) {
+function Versus({ me, lobby, n, neutral }) {
   const t = useT()
-  // your win % next to the lobby's, on the same scale
+  // your rate next to the lobby's, on the same scale
   const d = me != null && lobby != null ? me - lobby : null
-  const col = d == null ? 'var(--muted)' : d >= 5 ? 'var(--good)' : d <= -5 ? 'var(--bad)' : 'var(--mid)'
+  const col = neutral ? 'var(--accent)' : d == null ? 'var(--muted)' : d >= 5 ? 'var(--good)' : d <= -5 ? 'var(--bad)' : 'var(--mid)'
   return (
     <div className="vs">
       <div className="vsrow"><span className="vsl">{t('You')}</span><div className="bar"><div style={{ width: `${me || 0}%`, background: col }} /></div><b style={{ color: col }}>{pctf(me)}</b></div>
@@ -149,7 +149,7 @@ export function EngagePanel({ h }) {
         <FightGroup title={t('By round time')} icon="stopwatch" note={t('timing_note')} rows={e.timing} />
       </div>
 
-      <div className="grid g2" style={{ marginTop: 14 }}>
+      <div className="grid g3" style={{ marginTop: 14 }}>
         <div className="card"><h3><Icon name="sword-clash" color="var(--accent)" />{t('The first kill of the round')}</h3>
           <div className="muted cardnote">{t('opening_note')}</div>
           <div className="row" style={{ gap: 24, marginTop: 10, flexWrap: 'wrap' }}>
@@ -157,6 +157,15 @@ export function EngagePanel({ h }) {
             <div><div className="muted" style={{ fontSize: '.8rem' }}>{t('You die first')}</div><div className="big bad">{pctf(o.round_win_after_d)}</div><div className="muted" style={{ fontSize: '.78rem' }}>{t('rounds won', { n: o.lost ?? 0 })}</div></div>
           </div>
           <div className="muted fgx" style={{ marginTop: 10 }}>{t('opening_win_line', { a: pctf(o.win_pct), b: pctf(o.lobby_win_pct) })}</div>
+        </div>
+        <div className="card"><h3><Icon name="dead-head" color="var(--bad)" />{t('How you die')}</h3>
+          <div className="muted cardnote">{t('death_kinds_note')}</div>
+          {(e.death_kinds || []).map((k) => (
+            <div key={k.key} className="fg">
+              <div className="fgh"><b>{zh ? k.label_zh : k.label}</b><span className="muted">{t('n_deaths', { n: k.deaths })}</span></div>
+              <Versus me={k.share * 100} lobby={k.lobby_share == null ? null : k.lobby_share * 100} neutral />
+              {k.examples?.length > 0 && <div className="ex" style={{ marginTop: 4 }}>{t('Rounds to rewatch')}: {k.examples.map((x, j) => <span key={j}>{j ? ', ' : ''}<Link to={`/match/${x.match_id}?round=${x.round}`}>{mapName(x.map)} R{x.round}{x.t != null ? ` ${fmt(x.t, 0)}s` : ''}</Link></span>)}</div>}
+            </div>))}
         </div>
         <div className="card"><h3><Icon name="death-skull" color="var(--bad)" />{t('What kills you')}</h3>
           <div className="muted cardnote">{t('killed_by_note', { a: pctf(e.awp_death_pct) })}</div>

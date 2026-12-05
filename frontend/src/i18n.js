@@ -4,7 +4,8 @@ import { TIPS } from './tips'
 const ZH = {
   'My overview': '我的總覽', Matches: '比賽', Players: '玩家', Settings: '設定',
   'Importing demos': '匯入 demo 中', 'All demos imported': '所有 demo 已匯入', 'Import new demos': '匯入新 demo',
-  import_done_failed: '匯入完成，{n} 個失敗', role_tip: '依你用主武器的對槍判斷：{p}% 是用狙擊槍（40% 以上 = 狙擊手，15% 以上 = 步槍兼狙）。', You: '你',
+  import_done_failed: '匯入完成，{n} 個失敗', 'How you die': '你是怎麼死的', 'Rounds to rewatch': '看回放', n_deaths: '{n} 次',
+  death_kinds_note: '依你陣亡前 4 秒有沒有開槍、對誰開槍來分。全場 = 同場其他玩家的比例。', role_tip: '依你用主武器的對槍判斷：{p}% 是用狙擊槍（40% 以上 = 狙擊手，15% 以上 = 步槍兼狙）。', You: '你',
   Callouts: '報點名稱', callout_editor_note: '輸入你平常怎麼叫這個位置，整個 app 的中文介面都會用這個名字。滑鼠移到位置上可以看它在地圖哪裡。清空就恢復預設。', 'not seen in your demos': '你的 demo 裡還沒出現過',
   death_marks_legend: '紅點：你陣亡的位置 · 藍點：擊殺你的人站的位置', util_marks_legend: '點：這組道具每一顆的落點',
   fights_n: '{n} 次對槍 · 贏 {w} 輸 {l}', first_bullet_line: '第一發就打中：你 {a}%，全場 {b}%',
@@ -61,6 +62,7 @@ const ZH = {
 }
 
 const EN = {
+  death_kinds_note: 'How each death happened, from your shots in the 4 s before it. Lobby = how the other players in the same matches die.', n_deaths: '{n} deaths',
   role_tip: 'Worked out from your primary-weapon fights: {p}% were with a sniper rifle (40%+ = AWPer, 15%+ = rifle with some AWP).',
   Lineup: 'Same landing spot?', 'Roughly the same': 'Roughly (within {m} m)', Scattered: 'Scattered (±{m} m)', 'Once only': 'Thrown once',
   lineup_note: 'How far each grenade in this group landed from their average landing spot. "Same spot every time" means a practised lineup; "Scattered" means it lands somewhere different each time.',

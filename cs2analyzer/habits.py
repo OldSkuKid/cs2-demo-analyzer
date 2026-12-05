@@ -267,6 +267,51 @@ def _fight_takeaways(me: pd.DataFrame, groups: dict) -> list[dict]:
     return bad + good
 
 
+DEATH_KINDS = {
+    "duel": ("Lost a duel: you were shooting at the player who killed you",
+             "對槍輸了：你有對殺你的人開槍"),
+    "other": ("Killed by a second enemy while you were shooting at someone else",
+              "打別人時被另一個人打死：你在對別的敵人開槍"),
+    "no_shot": ("Died without firing: the killer was in front of you",
+                "沒開槍就被打死：對方在你前方，你還沒開槍"),
+    "blind_side": ("Died without firing, shot from the side or behind",
+                   "沒開槍就被打死：從側面或背後被打"),
+}
+
+
+def _death_kinds(db: DB, sid: str, ids: str) -> list[dict]:
+    """How each death happened: a duel you lost, killed while fighting someone else, or no shot fired (front / side or back).
+
+    Uses your bursts of fire in the 4 s before the death and the facing_away tag from the death context."""
+    d = db.q(f"""
+        WITH d AS (SELECT match_id, map, "round", t, steamid, killer_steamid, coalesce(tags, '') AS tags FROM deaths
+                   WHERE match_id IN ({ids}) AND killer_steamid IS NOT NULL AND killer_steamid <> steamid),
+             b AS (SELECT match_id, "round", t, steamid, target FROM bursts WHERE match_id IN ({ids}))
+        SELECT d.*,
+               count(b.t) FILTER (WHERE b.target = d.killer_steamid) AS at_killer,
+               count(b.t) AS any_shot
+        FROM d LEFT JOIN b ON b.match_id = d.match_id AND b."round" = d."round" AND b.steamid = d.steamid
+                          AND b.t BETWEEN d.t - 4 AND d.t + 0.5
+        GROUP BY ALL""")
+    if d.empty:
+        return []
+    away = d["tags"].str.split(",").apply(lambda xs: "caught_facing_away" in xs)
+    d["kind"] = "no_shot"
+    d.loc[(d["any_shot"] == 0) & away, "kind"] = "blind_side"
+    d.loc[d["any_shot"] > 0, "kind"] = "other"
+    d.loc[d["at_killer"] > 0, "kind"] = "duel"
+    me, lob = d[d["steamid"] == sid], d[d["steamid"] != sid]
+    if me.empty:
+        return []
+    out = []
+    for k, (en, zh) in DEATH_KINDS.items():
+        g = me[me["kind"] == k]
+        out.append({"key": k, "label": en, "label_zh": zh, "deaths": int(len(g)), "share": round(len(g) / len(me), 3),
+                    "lobby_share": round(float((lob["kind"] == k).mean()), 3) if len(lob) else None,
+                    "examples": _examples(g) if len(g) else []})
+    return out
+
+
 def engagements(db: DB, sid: str, maps=None, last_n=None) -> dict:
     h, mids = _matches(db, sid, maps, last_n)
     if not mids:
@@ -294,6 +339,7 @@ def engagements(db: DB, sid: str, maps=None, last_n=None) -> dict:
             }
             out.update(groups)
             out["takeaways"] = _fight_takeaways(me, groups)
+    out["death_kinds"] = _death_kinds(db, sid, ids)
     if len(de):
         kw = de["killer_weapon"].fillna("?").value_counts()
         out["killed_by"] = [{"weapon": w, "deaths": int(c), "share": round(c / len(de), 3)} for w, c in kw.head(6).items()]
