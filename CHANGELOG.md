@@ -4,6 +4,14 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.9.0] - 2026-12-05
+
+### Changed
+- Updating no longer re-parses your demos. Parsed demos are cached by parse format instead of by app version, so a new version reuses them (and adopts the cache of 1.8.0–1.8.2). It only re-analyzes your matches from that cache: a few seconds per match, several at once, newest first.
+- While that runs, all your matches stay visible and usable. The sidebar says "Updating analysis" instead of "Importing demos".
+- `start.bat` reuses an existing installation. The Python environment now lives in `%LOCALAPPDATA%\cs2-demo-analyzer\env` and is shared by every version, so unzipping a new version anywhere and running its `start.bat` takes seconds. Only a dependency change installs packages. (The first start of 1.9.0 builds this shared environment once.)
+- Your data stays in `%USERPROFILE%\.cs2analyzer` (settings, history, parse cache), outside the app folder, as before.
+
 ## [1.8.2] - 2026-12-05
 
 Fixes from the v1.8.1 audit.

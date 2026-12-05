@@ -31,13 +31,14 @@ function ImportBar({ imp, onRetry }) {
   if (!imp || (!imp.total && !waiting.length && !failed.length)) return null
   const pctv = imp.total ? Math.round((100 * imp.done) / imp.total) : 0
   const ok = imp.done - failed.length
-  const head = imp.running ? t('Importing demos')
+  const head = imp.running ? t(imp.upgrade ? 'Updating analysis' : 'Importing demos')
     : failed.length ? t('import_done_failed', { n: failed.length })
     : imp.total ? t('All demos imported') : t('Waiting for downloads')
   return (
     <div className="importbar">
       <div className="row between"><span>{head}</span>{imp.total > 0 && <span>{imp.running ? imp.done : ok}/{imp.total}</span>}{!imp.running && !imp.total && imp.in_folder > 0 && <span>{t('demos_in_folder', { n: imp.in_folder })}</span>}</div>
       {imp.running && <div className="progress"><div style={{ width: `${pctv}%` }} /></div>}
+      {imp.running && imp.upgrade && <div className="impnote">{t('upgrade_note')}</div>}
       {waiting.length > 0 && (
         <div className="impnote">
           <div>{t('waiting_retry', { n: waiting.length })}</div>

@@ -20,6 +20,21 @@ def _parse_worker(path: str) -> str:
     return path
 
 
+def _analyze_worker(path: str) -> dict:
+    """Runs in a separate process: parse (or read the parse cache) and analyze the whole match.
+    Only the database write is left to the main process, so an app update re-analyzes demos in parallel."""
+    from .analysis import prepare
+    from .loader import load_demo
+    try:
+        data = load_cached(path, load_demo)
+    except BaseException as e:      # parser errors (Rust panics) can't be sent back to the main process as they are
+        raise RuntimeError(f"{type(e).__name__}: {e}") from None
+    p = prepare(data)
+    if len(p.rounds) < MIN_ROUNDS:
+        raise NoRounds(f"{os.path.basename(path)} has no complete rounds (warmup only or cut off too early)")
+    return history.analyze_match(path, data, prepared=p)
+
+
 class NoRounds(ValueError):
     """The demo parsed but has no played round (warmup only, or cut off in the first round)."""
 
@@ -63,6 +78,8 @@ class Importer:
                 return False
             known = history.known_match_ids(self.db)
             sizes = history.known_match_sizes(self.db) if self.db is not None else {}
+            # matches analyzed by an older app version: still shown while they are updated
+            old_ids = (set(self.db.q("SELECT match_id FROM matches")["match_id"]) - known) if self.db is not None else set()
             new = []
             demos = list_demos(folder)
             self.state["in_folder"] = len(demos)
@@ -75,7 +92,9 @@ class Importer:
             # files Perfect World is still downloading: leave them for a later scan
             waiting = [p for p in new if now - os.path.getmtime(p) < SETTLE_S]
             todo = [p for p in new if p not in waiting]
-            self.state.update(running=bool(todo), total=len(todo), done=0, failed=[], current=None,
+            todo.sort(key=os.path.getmtime, reverse=True)       # newest matches first
+            upgrade = bool(todo) and all(history.match_id_for(p) in old_ids for p in todo)
+            self.state.update(running=bool(todo), total=len(todo), done=0, failed=[], current=None, upgrade=upgrade,
                               waiting=[os.path.basename(p) for p in waiting],
                               started=now, finished=None if todo else now)
             if waiting:
@@ -124,13 +143,12 @@ class Importer:
                     self.state["done"] += 1
             else:
                 with ProcessPoolExecutor(max_workers=n) as ex:
-                    futs = {ex.submit(_parse_worker, p): p for p in todo}
+                    futs = {ex.submit(_analyze_worker, p): p for p in todo}
                     for f in as_completed(futs):
                         p = futs[f]
                         self.state["current"] = os.path.basename(p)
                         try:
-                            f.result()
-                            self._store(p)       # cache hit now: fast
+                            history.store_match(self.db, f.result())
                         except Exception as e:
                             self.state["failed"].append({"file": os.path.basename(p), "error": friendly_error(e)})
                         self.state["done"] += 1

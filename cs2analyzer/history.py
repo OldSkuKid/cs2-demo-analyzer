@@ -209,8 +209,9 @@ def known_match_ids(db: DB) -> set:
     return set(known_match_sizes(db))
 
 
-def save_match(db: DB, path, data, prepared=None) -> str:
-    """Analyze every player of a parsed demo and store results + contexts."""
+def analyze_match(path, data, prepared=None) -> dict:
+    """Analyze every player of a parsed demo. Pure computation (no database), so it can run in a worker
+    process; store_match() writes the result."""
     from .aim import match_aim
     from .analysis import clutches, death_context, kill_context, player_stats, prepare, shooting_summary, team_scores
     from .economy import round_impacts
@@ -260,13 +261,34 @@ def save_match(db: DB, path, data, prepared=None) -> str:
     except Exception:
         cl_df = pd.DataFrame()
 
+    insights_by_sid = {sid: generate_insights(p, sid, raw_places=True) for sid in stats["steamid"]} if not stats.empty else {}
+    ins_rows = [{"match_id": mid, "steamid": sid, "key": ins.get("key", ins["type"]), "type": ins["type"],
+                 "severity": ins["severity"], "message": ins["message"], "message_zh": ins.get("message_zh"),
+                 "rounds": json.dumps(ins["rounds"])} for sid, lst in insights_by_sid.items() for ins in lst]
+    try:
+        base = build_base_report(p, stats=stats, aim_cache=aim_cache, ut_df=ut, impacts_df=imp,
+                                 insights_by_sid=insights_by_sid)
+        save_report_cache(mid, base)
+    except Exception:
+        pass
+    return {"mid": mid, "path": str(path), "file_name": p_path.name, "played_at": played_at(path),
+            "map": data.map_name, "source": data.source, "n_rounds": int(len(p.rounds)), "ts": {"A": ts["A"], "B": ts["B"]},
+            "fsize": fsize, "stats": stats, "ins_rows": ins_rows, "dc": dc, "kc": kc, "sh": sh, "bl": bl, "bu": bu,
+            "mv": mv, "pos": pos, "prs": prs, "ut": ut, "imp": imp, "cl_df": cl_df}
+
+
+def store_match(db: DB, R: dict) -> str:
+    """Write one analyzed match (from analyze_match) into the history, replacing its old rows."""
+    mid, path, map_name = R["mid"], R["path"], R["map"]
+    stats, dc, kc, sh, bl, bu, mv = R["stats"], R["dc"], R["kc"], R["sh"], R["bl"], R["bu"], R["mv"]
+    pos, prs, ut, imp, cl_df = R["pos"], R["prs"], R["ut"], R["imp"], R["cl_df"]
     with _LOCK:
         for t in DATA_TABLES:
             db.x(f"DELETE FROM {t} WHERE match_id = ?", [mid])
         db.x("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
-            mid, str(path), p_path.name, played_at(path), data.map_name, data.source, int(len(p.rounds)),
-            int(ts["A"]), int(ts["B"]), __version__,
-            datetime.now().isoformat(timespec="seconds"), fsize])
+            mid, path, R["file_name"], R["played_at"], map_name, R["source"], R["n_rounds"],
+            int(R["ts"]["A"]), int(R["ts"]["B"]), __version__,
+            datetime.now().isoformat(timespec="seconds"), R["fsize"]])
         if not stats.empty:
             st = stats.copy()
             st.insert(0, "match_id", mid)
@@ -274,18 +296,12 @@ def save_match(db: DB, path, data, prepared=None) -> str:
                 if c not in st:
                     st[c] = None
             db.insert_df("player_matches", st, ["match_id", "steamid", "name"] + PM_COLS)
-            rows = []
-            for sid in st["steamid"]:
-                for ins in generate_insights(p, sid, raw_places=True):
-                    rows.append({"match_id": mid, "steamid": sid, "key": ins.get("key", ins["type"]), "type": ins["type"],
-                                 "severity": ins["severity"], "message": ins["message"],
-                                 "message_zh": ins.get("message_zh"), "rounds": json.dumps(ins["rounds"])})
-            db.insert_df("insights", pd.DataFrame(rows), ["match_id", "steamid", "key", "type", "severity", "message",
+            db.insert_df("insights", pd.DataFrame(R["ins_rows"]), ["match_id", "steamid", "key", "type", "severity", "message",
                                                            "message_zh", "rounds"])
         if not dc.empty:
             dc = dc.copy()
             dc["tags"] = dc["tags"].map(lambda t: ",".join(t))
-            dc.insert(0, "map", data.map_name)
+            dc.insert(0, "map", map_name)
             dc.insert(0, "match_id", mid)
             for c in ("x", "y", "killer_x", "killer_y", "distance", "mate_dist"):
                 dc[c] = pd.to_numeric(dc[c], errors="coerce")
@@ -294,7 +310,7 @@ def save_match(db: DB, path, data, prepared=None) -> str:
             db.insert_df("deaths", dc, ["match_id", "map"] + DEATH_COLS)
         if not kc.empty:
             kc = kc.copy()
-            kc.insert(0, "map", data.map_name)
+            kc.insert(0, "map", map_name)
             kc.insert(0, "match_id", mid)
             db.insert_df("kills", kc, ["match_id", "map"] + KILL_COLS)
         if not sh.empty:
@@ -304,7 +320,7 @@ def save_match(db: DB, path, data, prepared=None) -> str:
         for name, df, cols in (("bullets", bl, BULLET_DB_COLS), ("bursts", bu, BURST_DB_COLS)):
             if len(df):
                 df = df.copy()
-                df.insert(0, "map", data.map_name)
+                df.insert(0, "map", map_name)
                 df.insert(0, "match_id", mid)
                 for c in ("first_hit_n", "shots_to_kill", "reversals"):
                     if c in df:
@@ -329,19 +345,19 @@ def save_match(db: DB, path, data, prepared=None) -> str:
                                ("clutches", cl_df, CLUTCH_COLS)):
             if len(df):
                 df = df.copy()
-                df.insert(0, "map", data.map_name)
+                df.insert(0, "map", map_name)
                 df.insert(0, "match_id", mid)
                 db.insert_df(name, df, ["match_id", "map"] + cols)
         if len(mv):
             mv = mv.copy()
             mv.insert(0, "match_id", mid)
             db.insert_df("movement", mv, ["match_id", "steamid", "footsteps", "jumps"])
-    try:
-        base = build_base_report(p, stats=stats, aim_cache=aim_cache, ut_df=ut, impacts_df=imp)
-        save_report_cache(mid, base)
-    except Exception:
-        pass
     return mid
+
+
+def save_match(db: DB, path, data, prepared=None) -> str:
+    """Analyze every player of a parsed demo and store results + contexts."""
+    return store_match(db, analyze_match(path, data, prepared))
 
 
 # ------------------------------------------------------------------ queries
