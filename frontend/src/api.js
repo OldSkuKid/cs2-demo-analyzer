@@ -28,3 +28,6 @@ api.playbook = (sid, map, side, last) => get(`/api/playbook/${sid}?${new URLSear
 api.places = (m) => get(`/api/maps/${m}/places`)
 api.renamePlace = (m, place, zh) => post(`/api/maps/${m}/places/${encodeURIComponent(place)}`, { zh })
 api.calloutMaps = () => get('/api/callouts')
+api.utility = (sid, maps, last) => get(`/api/utility/${sid}?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}) })}`)
+api.synergy = (sid, maps, last) => get(`/api/synergy/${sid}?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}) })}`)
+api.economy = (sid, maps, last) => get(`/api/economy/${sid}?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}) })}`)

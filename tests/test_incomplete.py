@@ -58,3 +58,44 @@ def test_files_still_downloading_wait(tmp_path, monkeypatch):
     assert imp.start(str(tmp_path)) is False
     assert imp.state["waiting"] == ["new.dem"] and imp.state["total"] == 0
     assert retried == [str(tmp_path)]
+
+
+def test_finished_download_replaces_partial_match(tmp_path, monkeypatch):
+    from cs2analyzer import history
+    from synthetic import Builder
+
+    db = history.connect(tmp_path / "h.duckdb")
+    z = tmp_path / "9990001_0.zip"
+    z.write_bytes(b"small-partial")
+    old_ts = time.time() - 300
+    os.utime(z, (old_ts, old_ts))
+
+    # First import saves partial match with fewer rounds and initial file_size
+    d_part = Builder(n_rounds=2).build()
+    mid1 = history.save_match(db, str(z), d_part)
+    assert mid1 == "9990001_0"
+    assert db.q("SELECT rounds, file_size FROM matches WHERE match_id = ?", [mid1]).iloc[0].to_dict() == {
+        "rounds": 2, "file_size": len(b"small-partial"),
+    }
+
+    # Same file_size -> Importer sees nothing todo
+    imp = importer.Importer(db)
+    assert imp.start(str(tmp_path)) is False
+    assert imp.state["total"] == 0
+
+    # Once finished download changes size, Importer schedules it for replacement
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("9990001_0.dem", b"x" * 2048)
+    os.utime(z, (old_ts, old_ts))
+    queued = []
+    monkeypatch.setattr(imp, "_run", lambda todo, workers: queued.extend(todo))
+    assert imp.start(str(tmp_path), workers=1) is True
+    assert queued == [str(z)]
+
+    d_full = Builder(n_rounds=4).build()
+    mid2 = history.save_match(db, str(z), d_full)
+    assert mid2 == mid1
+    assert int(db.q("SELECT COUNT(*) n FROM matches WHERE match_id = ?", [mid1])["n"][0]) == 1
+    assert int(db.q("SELECT rounds FROM matches WHERE match_id = ?", [mid1])["rounds"][0]) == 4
+    assert int(db.q("SELECT COUNT(*) n FROM player_matches WHERE match_id = ?", [mid1])["n"][0]) == 10
+    assert int(db.q("SELECT file_size FROM matches WHERE match_id = ?", [mid1])["file_size"][0]) == z.stat().st_size

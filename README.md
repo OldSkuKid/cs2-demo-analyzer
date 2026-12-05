@@ -24,6 +24,7 @@ Filter by map and by your last 10, 20 or 50 matches.
 - **Key takeaways:** the few things that matter most, in plain words. For example: "your most dangerous window is 45-60s on T side", "Mirage CT Middle: K/D 0.67", "crosshair is too low", "you crouch in 33% of your sprays".
 - **When & where you die:** a side × time-window heat grid (deaths per 100 rounds), a death map with killer positions and lines, a table of the places where you die (K/D, usual timing, untraded), plus situation (man advantage, even or disadvantage), economy (pistol, eco, force or full buy) and post-plant deaths.
 - **Aim & movement**, with each number compared to the other players in your lobbies:
+  - **Time-to-damage & pre-aim error:** reaction ms from enemy visibility (`spotted`) to first hit, crosshair angular error before shooting (`pre_aim_deg`), and distribution histograms.
   - **Bullet placement:** where your crosshair was on the enemy's body for your first bullet and during sprays. Green is a hit, red is a miss. The first bullet has no recoil, so this is your crosshair placement. It includes the median first-bullet height (the head is at about 64).
   - **Where your hits land:** head, chest, stomach, arms and legs.
   - **How many shots until you hit:** per weapon class, the first-bullet hit rate, which bullet landed first, how many bullets the kill took, headshot kills, and accuracy by bullet number in the spray.
@@ -49,6 +50,9 @@ Filter by map and by your last 10, 20 or 50 matches.
   - Utility habits: what they throw, from where, to where, at what time, how often, and whether it lands on the same spot every time. Hover a landing place to see every grenade's exact landing spot.
   - Kill and death spots, roles, and plain-language scouting notes.
 - **進步追蹤 / Progress:** your earlier matches against your latest, for rating, ADR, KAST, HS%, first deaths, trades, openings, utility timing, crosshair height, moving shots, first-bullet hits and crouch-spraying.
+- **道具成效 / Utility:** composite `S`–`D` utility grade and breakdown across flashes (enemies vs teammates blinded, flash assists), HE & molotovs (damage, burn duration, wasted throws), smokes, and clickable replay links to best/worst throws.
+- **隊友配合與對手 / Synergy:** premade teammate win %, mutual 5s trades, duo CT site holds (12–28s proximity), toughest opponents (nemesis), and best head-to-head matchups.
+- **經濟與關鍵擊殺 / Economy & impact:** Win Probability Added (`Swing`) per kill and death, buy-vs-enemy-buy matchup matrix, high-impact vs low-leverage kills, biggest round-winning plays, and costliest deaths.
 
 Every table can be sorted by clicking a column header (▲▼). Labels with a dotted underline explain themselves when you hover them. The match list has map, result and date filters, and can show as a table or as cards. The death map stays empty until you pick a map.
 
@@ -59,8 +63,8 @@ Every table can be sorted by clicking a column header (▲▼). Labels with a do
 - **Insights** next to a **you vs lobby** table.
 - **Aim & movement** for this match only.
 - **Timeline:** every round on one axis, with your kills, deaths, teammate and enemy deaths, your grenades, and the plant, defuse or explosion.
-- **2D replay:** players moving on the radar, with view direction, HP, weapons, smokes, molotovs, flashes, the bomb, kill lines and the kill feed. It has play/pause, a scrubber, and 0.5× to 8× speed.
-- **Round by round** table and a **scoreboard** for all 10 players. Click any player to open their own overview.
+- **2D replay:** players moving on the radar with FOV cones, HP bars, flashblind halos, C4 carrier marker, live armor/helmet/kit/cash/utility HUD cards, smokes, molotovs (exact expiry), flashes, clickable killfeed links, `Jump to my death` / `Jump to plant` buttons, keyboard shortcuts (`Space` / `←` / `→`), and `?round=R&t=T` deep linking.
+- **Round by round** table and a **scoreboard** for all 10 players with per-round WPA **Swing**. Click any player to open their own overview.
 
 ### 玩家 / Players
 Every player you've played with or against. Track the ones you care about and add notes. Click a player to open their full profile: the same overview, aim, maps, habits and playbook pages as your own. Use it to scout opponents or study teammates.
@@ -131,16 +135,20 @@ CS2 demos record no key presses, so these numbers are reconstructed from the dat
 cs2analyzer/
   loader.py     demoparser2 -> DemoData (events, players, sides per round, scores, tick context, aim). zip support
   context.py    per-tick state at deaths and shots, speed, replay frames
-  aim.py        bullet placement, hitgroups, fights (shots to hit / kill), counter-strafe, peek type
+  aim.py        bullet placement, hitgroups, TTD, pre-aim error, fights (shots to hit / kill), counter-strafe, peek type
   normalize.py  column aliases, team/weapon/name/steamid normalization, platform detection
   rounds.py     robust round reconstruction, assign events to rounds, winner/reason inference
   analysis.py   trades, first contact, utility timing, rating, clutches, death context + mistake tags
-  insights.py   rule-based per-match insights (en + zh)
+  utility.py    utility effectiveness, blinds, HE/molotov dmg, smoke/molotov expiry, waste & S-D grading
+  synergy.py    teammate win rate, mutual trades, duo CT site holds, nemesis & best opponent matchups
+  economy.py    Win Probability Added (WPA) per kill/death, buy-vs-buy matchup matrix, high-impact plays
+  insights.py   rule-based per-match insights (en + zh, [[place:...]] live tokens)
   overview.py   your all-matches overview + takeaways
   playbook.py   per-round positions, roles, utility throws, post-plant spots, rotations
   habits.py     map strengths/weaknesses, engagement habits, playbook + predictability, progress, coaching card
-  history.py    DuckDB history: matches, player stats, insights, deaths, kills, shots, bullets, fights, movement
-  importer.py   background multi-process import of new demos
+  report.py     match analysis & precomputed gzipped base report builder/materializer
+  history.py    DuckDB history (schema v4): matches, stats, insights, deaths, kills, shots, bullets, bursts, utility, round_impacts
+  importer.py   background multi-process import + partial demo replacement tracking
   maps.py       radar transforms, awpy radar download, movement-footprint fallback
   server.py     FastAPI JSON API + serves the web UI
   web/          built React app (source in frontend/, `npm run build`)
@@ -188,7 +196,7 @@ set CS2A_TEST_DEMO=%APPDATA%\Wmpvp\demo\<id>_0.zip && pytest tests/test_real_dem
 
 ## Roadmap
 
-The backlog lives in [GitHub Issues](https://github.com/OldSkuKid/cs2-demo-analyzer/issues), labelled by type (`bug`, `feature`, `ux`, `perf`, `callouts`, `tech-debt`) and priority (`P1` do next, `P2` soon, `P3` later). Ideas for later: reaction time (enemy visible → first shot, which needs map visibility data), an economy chart per round, a map of your utility lineups, and wallbang filtering using map geometry.
+The backlog lives in [GitHub Issues](https://github.com/OldSkuKid/cs2-demo-analyzer/issues), labelled by type (`bug`, `feature`, `ux`, `perf`, `callouts`, `tech-debt`) and priority (`P1` do next, `P2` soon, `P3` later). Ideas for later: a per-round economy timeline chart, grenade lineup map overlays, and wallbang / smoke-kill filtering using map geometry.
 
 ## Credits
 

@@ -60,7 +60,7 @@ def positions(p) -> pd.DataFrame:
 
 
 def utility_throws(p) -> pd.DataFrame:
-    """Each grenade: who, when thrown, from where, where it landed."""
+    """Each grenade: who, when thrown, from where, where it landed (plus internal tick/entityid for enrichment)."""
     from .rounds import assign_rounds
     tr = p.data.tickrate
     grid = getattr(p.data, "place_grid", None) or {}
@@ -86,10 +86,14 @@ def utility_throws(p) -> pd.DataFrame:
                 fm = fires[(fires["user_steamid"] == sid) & (fires["tick"] == throw_tick)]
                 if len(fm):
                     tp = fm["user_last_place_name"].iloc[0]
+            ent = g.get("entityid")
             rows.append({"round": int(g["round"]), "steamid": sid, "type": typ, "t": round(throw_t, 1),
                          "land_t": round(float(g["t"]), 1), "throw_place": tp,
-                         "x": round(float(g["x"]), 0), "y": round(float(g["y"]), 0), "place": place_at(grid, g["x"], g["y"])})
-    u = pd.DataFrame(rows, columns=["round", "steamid", "type", "t", "land_t", "throw_place", "x", "y", "place"])
+                         "x": round(float(g["x"]), 0), "y": round(float(g["y"]), 0), "place": place_at(grid, g["x"], g["y"]),
+                         "tick": int(g["tick"]), "throw_tick": throw_tick,
+                         "entityid": None if ent is None or pd.isna(ent) else int(ent)})
+    u = pd.DataFrame(rows, columns=["round", "steamid", "type", "t", "land_t", "throw_place", "x", "y", "place",
+                                    "tick", "throw_tick", "entityid"])
     side = {(int(r), s): sd for r, s, sd in zip(p.teams["round"], p.teams["steamid"], p.teams["side"])}
     u["side"] = [side.get((r, s)) for r, s in zip(u["round"], u["steamid"])]
     return u
@@ -207,7 +211,7 @@ def player_rounds(p, pos: pd.DataFrame | None = None) -> pd.DataFrame:
                     pp_place = s["place"].iloc[0]
                     if rnd in bomb_xy and pd.notna(bomb_xy[rnd][0]):
                         pp_dist = round(_dist((s["x"].iloc[0], s["y"].iloc[0]), bomb_xy[rnd]), 0)
-            at = lambda T: (me[me["t"] == T]["place"].iloc[0] if len(me[me["t"] == T]) else None)
+            at = lambda T: (me[me["t"] == T]["place"].iloc[0] if len(me) and len(me[me["t"] == T]) else None)
             rows.append({
                 "round": rnd, "steamid": sid, "side": side, "won": winner.get(rnd) == side, "kills": int(len(k)),
                 "died": bool(len(dd)), "death_t": round(float(dd["t"].iloc[0]), 1) if len(dd) else None,

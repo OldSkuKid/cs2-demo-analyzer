@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import AimPanel from '../components/AimPanel'
 import Icon from '../components/Icon'
 import Place from '../components/Place'
-import Replay from '../components/Replay'
 import SortTable from '../components/SortTable'
 import { Badge, Empty, fmt, mapName, sideChip, Spinner, Stat } from '../components/ui'
 import { noteT, pick, useLang, useT } from '../i18n'
 import { Insight } from './Overview'
+
+const AimPanel = lazy(() => import('../components/AimPanel'))
+const Replay = lazy(() => import('../components/Replay'))
 
 const EV = {
   kill: ['crosshair', '#51cf66', 'Your kill'], death: ['death-skull', '#ff6b6b', 'You died'], mate: ['skull-crossed-bones', '#adb5bd', 'Teammate died'],
@@ -64,6 +65,7 @@ function Scoreboard({ rep, nav }) {
           { key: 'kast', label: 'KAST', render: (p) => `${fmt(p.kast)}%` }, { key: 'hs_pct', label: t('HS %'), render: (p) => `${fmt(p.hs_pct)}%` },
           { key: 'opening_kills', label: t('Opening K') }, { key: 'opening_deaths', label: t('Opening D') }, { key: 'multi_kills_3plus', label: t('3K+') },
           { key: 'clutches_won', label: t('Clutch W'), render: (p) => `${p.clutches_won}/${p.clutches_attempted}` },
+          { key: 'wpa', label: t('Swing'), render: (p) => (p.wpa == null ? '–' : `${p.wpa >= 0 ? '+' : ''}${fmt(p.wpa)}%`), cls: (p) => (p.wpa == null ? '' : p.wpa >= 0 ? 'good' : 'bad') },
           { key: 'utility_thrown', label: t('Your utility') }, { key: 'avg_death_time', label: t('Avg death time'), render: (p) => fmt(p.avg_death_time) }]} />
     </div>))
 }
@@ -76,8 +78,9 @@ export default function Match({ state }) {
   const [err, setErr] = useState(null)
   const [tab, setTab] = useState(sp.get('round') ? 'replay' : 'ins')
   const [round, setRound] = useState(+(sp.get('round') || 1))
-  const player = state?.settings?.my_name
-  useEffect(() => { if (!state) return; setRep(null); api.match(id, player).then(setRep).catch((e) => setErr(String(e))) }, [id, player, !!state])
+  const initT = sp.get('t') != null ? +sp.get('t') : null
+  const player = state?.me || state?.settings?.my_name
+  useEffect(() => { if (!state) return; setErr(null); setRep(null); api.match(id, player).then(setRep).catch((e) => setErr(String(e))) }, [id, player, !!state])
   if (err) return <Empty>{err}</Empty>
   if (!rep) return <Spinner />
   const S = rep.summary || {}, B = rep.baseline || {}, L = S.lobby_avg || {}, R = S.lobby_rank || {}
@@ -137,11 +140,26 @@ export default function Match({ state }) {
               const good = v == null || lv == null ? null : b === 'higher' ? v >= lv : v <= lv
               return <tr key={k}><td>{t(l)}</td><td className={good == null ? '' : good ? 'good' : 'bad'}>{fmt(v, d)}</td><td>{fmt(lv, d)}</td><td className="muted">{fmt(B[k], d)}</td></tr>
             })}</tbody></table>
+          {rep.utility?.total > 0 && (
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--line)' }}>
+              <div className="row between" style={{ marginBottom: 6 }}>
+                <b><Icon name="flash-grenade" size={14} color="#f2b705" style={{ marginRight: 6 }} />{t('Utility grade')}</b>
+                <span><b>{rep.utility.grade}</b> ({rep.utility.score}/100){rep.utility.lobby?.score != null ? <span className="muted" style={{ fontSize: '.78rem', marginLeft: 6 }}>{t('Lobby')} {rep.utility.lobby.score}</span> : ''}</span>
+              </div>
+              <div className="row between muted" style={{ fontSize: '.82rem' }}>
+                <span>{t('On-time %')}: {fmt(rep.utility.on_time_pct)}%</span>
+                <span>{t('Wasted %')}: {fmt(rep.utility.wasted_pct)}%</span>
+                <span>{t('Nade dmg')}: {rep.utility.total_enemy_dmg}</span>
+              </div>
+            </div>
+          )}
         </div>
       </div>}
-      {tab === 'aim' && <AimPanel aim={rep.aim} />}
+      <Suspense fallback={<Spinner />}>
+        {tab === 'aim' && <AimPanel aim={rep.aim} />}
+        {tab === 'replay' && <Replay matchId={id} map={rep.map} round={round} focus={focus} rounds={rep.timelines || []} setRound={setRound} initialTime={initT} />}
+      </Suspense>
       {tab === 'tl' && <Timeline rounds={rep.timelines || []} focusName={S.name} onRound={openRound} />}
-      {tab === 'replay' && <Replay matchId={id} map={rep.map} round={round} focus={focus} rounds={rep.timelines || []} setRound={setRound} />}
       {tab === 'rounds' && <div className="card"><SortTable rows={(rep.timelines || []).map((r) => ({ ...r, my: (r.deaths || []).find((d) => d.is_focus) }))} rowKey={(r) => r.round} onRowClick={(r) => openRound(r.round)}
         columns={[{ key: 'round', label: t('Round') }, { key: 'focus_side', label: t('Side'), num: false, render: (r) => r.focus_side && sideChip(r.focus_side) },
           { key: 'winner', label: t('Result'), num: false, cls: (r) => (r.focus_won ? 'good' : r.focus_won === false ? 'bad' : '') },

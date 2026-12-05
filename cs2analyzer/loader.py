@@ -8,6 +8,7 @@ import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from .constants import DEFAULT_TICKRATE, EVENT_OTHER_PROPS, EVENT_PLAYER_PROPS, EVENTS, TICK_PROPS
@@ -137,20 +138,37 @@ def load_demo(path, source: str | None = None, tickrate: float | None = None) ->
             data.warnings.append(f"player info unavailable: {e}")
 
         try:
-            from .context import death_states, parse_ticks, replay_frames, shot_states
+            from .context import FRAME_EVERY, death_states, parse_ticks, place_grid, replay_frames, shot_states
             ticks = parse_ticks(parser, data.tickrate)
             if "player_death" in data.events:
                 data.death_state = death_states(data.events["player_death"], ticks)
             if "weapon_fire" in data.events:
                 data.shots = shot_states(data.events["weapon_fire"], ticks)
-            data.frames = replay_frames(ticks)
-            from .context import place_grid
+            frame_ticks = [int(t) for t in np.unique(ticks["tick"].to_numpy()) if t % FRAME_EVERY == 0]
+            hud_df = None
+            try:
+                hud_df = _ticks_at(parser, ["armor_value", "has_helmet", "has_defuser", "balance", "inventory"], frame_ticks)
+            except Exception:
+                hud_df = None
+            data.frames = replay_frames(ticks, hud_df=hud_df)
             data.place_grid = place_grid(ticks)
             try:
                 from .aim import aim_tables
                 fb = parser.parse_event("fire_bullets")
-                data.bullets, data.bursts = aim_tables(fb, ticks, data.events.get("player_hurt"),
-                                                       data.events.get("player_death"), data.tickrate)
+                spot_df = None
+                try:
+                    if fb is not None and len(fb):
+                        bt = pd.to_numeric(fb["tick"], errors="coerce").dropna().to_numpy(dtype="int64")
+                        if len(bt):
+                            lo, hi = max(0, int(bt.min()) - 96), int(bt.max()) + 2
+                            spot_ticks = np.arange(lo - (lo % 2), hi + 1, 2, dtype="int64").tolist()
+                            spot_df = _ticks_at(parser, ["spotted"], spot_ticks)
+                except Exception:
+                    spot_df = None
+                data.bullets, data.bursts = aim_tables(
+                    fb, ticks, data.events.get("player_hurt"), data.events.get("player_death"),
+                    data.tickrate, spotted=spot_df,
+                )
             except Exception as e:
                 data.warnings.append(f"aim analysis unavailable ({e})")
             del ticks

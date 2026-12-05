@@ -138,7 +138,7 @@ export function EngagePanel({ h }) {
           <div key={i} className="ins" style={{ borderLeft: `3px solid ${k.good ? 'var(--good)' : k.relative ? 'var(--mid)' : 'var(--bad)'}` }}>
             <div style={{ flex: 1 }}>
               <div>{zh ? k.zh : k.en}</div>
-              {k.examples?.length > 0 && <div className="ex" style={{ marginTop: 6 }}>{t('Lost fights to rewatch')}: {k.examples.map((x, j) => <span key={j}>{j ? ', ' : ''}<Link to={`/match/${x.match_id}?round=${x.round}`}>{mapName(x.map)} R{x.round}{x.t != null ? ` ${fmt(x.t, 0)}s` : ''}</Link></span>)}</div>}
+              {k.examples?.length > 0 && <div className="ex" style={{ marginTop: 6 }}>{t('Lost fights to rewatch')}: {k.examples.map((x, j) => <span key={j}>{j ? ', ' : ''}<Link to={`/match/${x.match_id}?round=${x.round}${x.t != null ? `&t=${x.t}` : ''}`}>{mapName(x.map)} R{x.round}{x.t != null ? ` ${fmt(x.t, 0)}s` : ''}</Link></span>)}</div>}
             </div>
           </div>))}
       </div>}
@@ -165,7 +165,7 @@ export function EngagePanel({ h }) {
               <div className="fgh"><b>{zh ? k.label_zh : k.label}</b><span className="muted">{t('n_deaths', { n: k.deaths })}</span></div>
               <Versus me={k.share * 100} lobby={k.lobby_share == null ? null : k.lobby_share * 100} neutral />
               {k.shots != null && <div className="muted fgx">{t(k.key === 'duel_hit' ? 'duel_hit_line' : 'duel_miss_line', { s: fmt(k.shots), ls: fmt(k.lobby_shots), h: fmt(k.hits), lh: fmt(k.lobby_hits) })}</div>}
-              {k.examples?.length > 0 && <div className="ex" style={{ marginTop: 4 }}>{t('Rounds to rewatch')}: {k.examples.map((x, j) => <span key={j}>{j ? ', ' : ''}<Link to={`/match/${x.match_id}?round=${x.round}`}>{mapName(x.map)} R{x.round}{x.t != null ? ` ${fmt(x.t, 0)}s` : ''}</Link></span>)}</div>}
+              {k.examples?.length > 0 && <div className="ex" style={{ marginTop: 4 }}>{t('Rounds to rewatch')}: {k.examples.map((x, j) => <span key={j}>{j ? ', ' : ''}<Link to={`/match/${x.match_id}?round=${x.round}${x.t != null ? `&t=${x.t}` : ''}`}>{mapName(x.map)} R{x.round}{x.t != null ? ` ${fmt(x.t, 0)}s` : ''}</Link></span>)}</div>}
             </div>))}
         </div>
         <div className="card"><h3><Icon name="death-skull" color="var(--bad)" />{t('What kills you')}</h3>

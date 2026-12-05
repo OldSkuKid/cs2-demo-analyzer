@@ -21,8 +21,8 @@ DETONATE_EVENTS = {
 
 EVENTS = [
     "player_death", "player_hurt", "weapon_fire", "weapon_reload", "player_blind", "player_spawn",
-    "flashbang_detonate", "hegrenade_detonate", "smokegrenade_detonate",
-    "inferno_startburn",
+    "flashbang_detonate", "hegrenade_detonate", "smokegrenade_detonate", "smokegrenade_expired",
+    "inferno_startburn", "inferno_expire",
     "bomb_planted", "bomb_begindefuse", "bomb_defused", "bomb_exploded",
     "round_start", "round_end", "round_freeze_end", "round_officially_ended",
     "round_prestart", "round_announce_match_start", "cs_win_panel_match",

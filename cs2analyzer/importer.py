@@ -47,7 +47,13 @@ class Importer:
             if self.state["running"]:
                 return False
             known = history.known_match_ids(self.db)
-            new = [d["path"] for d in list_demos(folder) if history.match_id_for(d["path"]) not in known]
+            sizes = history.known_match_sizes(self.db) if self.db is not None else {}
+            new = []
+            for d in list_demos(folder):
+                p = d["path"]
+                mid = history.match_id_for(p)
+                if mid not in known or (mid in sizes and os.path.getsize(p) != sizes[mid]):
+                    new.append(p)
             now = time.time()
             # files Perfect World is still downloading: leave them for a later scan
             waiting = [p for p in new if now - os.path.getmtime(p) < SETTLE_S]

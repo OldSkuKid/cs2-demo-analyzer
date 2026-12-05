@@ -39,13 +39,13 @@ function Placement({ pts, spray }) {
 
 // Reference levels of a solid player, used on the all-matches page (approximate, from our own lobby data + common coaching targets)
 const REF_ALL = { first_bullet_height: 60, head_level_pct: 45, first_bullet_hit_pct: 30, accuracy: 25, hs_hit_share: 20,
-  first_moving_pct: 20, spray_moving_pct: 15, crouch_spray_pct: 20, first_airborne_pct: 1 }
+  first_moving_pct: 20, spray_moving_pct: 15, crouch_spray_pct: 20, first_airborne_pct: 1, ttd_ms_median: 450, pre_aim_deg_median: 8 }
 // targets differ per weapon: AWP aims at the chest (one shot), SMGs are fine to shoot while moving
 export const REF = {
   all: REF_ALL, rifle: REF_ALL,
-  sniper: { first_bullet_height: 50, first_bullet_hit_pct: 45, accuracy: 40, first_moving_pct: 10, first_airborne_pct: 0.5 },
-  pistol: { first_bullet_height: 60, head_level_pct: 40, first_bullet_hit_pct: 25, accuracy: 22, hs_hit_share: 25, first_moving_pct: 25, first_airborne_pct: 2 },
-  smg: { first_bullet_height: 55, head_level_pct: 30, first_bullet_hit_pct: 30, accuracy: 28, first_moving_pct: 45, spray_moving_pct: 40, first_airborne_pct: 2 },
+  sniper: { first_bullet_height: 50, first_bullet_hit_pct: 45, accuracy: 40, first_moving_pct: 10, first_airborne_pct: 0.5, ttd_ms_median: 380, pre_aim_deg_median: 6 },
+  pistol: { first_bullet_height: 60, head_level_pct: 40, first_bullet_hit_pct: 25, accuracy: 22, hs_hit_share: 25, first_moving_pct: 25, first_airborne_pct: 2, ttd_ms_median: 480, pre_aim_deg_median: 10 },
+  smg: { first_bullet_height: 55, head_level_pct: 30, first_bullet_hit_pct: 30, accuracy: 28, first_moving_pct: 45, spray_moving_pct: 40, first_airborne_pct: 2, ttd_ms_median: 480, pre_aim_deg_median: 10 },
   shotgun: { first_moving_pct: 50 },
 }
 const CLASS_NOTE = { sniper: 'note_sniper', smg: 'note_smg', pistol: 'note_pistol', shotgun: 'note_smg' }
@@ -101,6 +101,8 @@ export default function AimPanel({ aim: full, overall }) {
         <Cmp refMode={overall} recent={R.first_bullet_hit_pct} label={t('First-bullet hit rate')} me={aim.first_bullet_hit_pct ?? null} lobby={L.first_bullet_hit_pct} better="higher" />
         <Cmp refMode={overall} recent={R.accuracy} label={t('Accuracy (aimed bullets)')} me={aim.accuracy} lobby={L.accuracy} better="higher" />
         <Cmp refMode={overall} recent={R.hs_hit_share} label={t('Head share of hits')} me={aim.hs_hit_share} lobby={L.hs_hit_share} better="higher" />
+        <Cmp refMode={overall} recent={R.ttd_ms_median} label={t('Time to damage (median)')} me={aim.ttd_ms_median} lobby={L.ttd_ms_median} better="lower" suffix=" ms" />
+        <Cmp refMode={overall} recent={R.pre_aim_deg_median} label={t('Pre-aim error (median)')} me={aim.pre_aim_deg_median} lobby={L.pre_aim_deg_median} better="lower" suffix="°" />
       </div>
 
       <div className="grid g2">
@@ -172,6 +174,41 @@ export default function AimPanel({ aim: full, overall }) {
           </ResponsiveContainer>
         </div>
       </div>
+
+      {((aim.ttd_hist?.length > 0) || (aim.pre_aim_hist?.length > 0)) && (
+        <div className="grid g2" style={{ marginTop: 14 }}>
+          {aim.ttd_hist?.length > 0 && (
+            <div className="card">
+              <h3><Icon name="stopwatch" color="var(--accent)" />{t('Time to damage distribution')}</h3>
+              <ResponsiveContainer width="100%" height={190}>
+                <BarChart data={aim.ttd_hist}>
+                  <XAxis dataKey="bucket" stroke="#8b95a8" fontSize={11} />
+                  <YAxis stroke="#8b95a8" fontSize={12} width={30} allowDecimals={false} />
+                  <Tooltip {...tip} />
+                  <RBar dataKey="count" name={t('Fights')} radius={[6, 6, 0, 0]}>
+                    {aim.ttd_hist.map((d, i) => <Cell key={i} fill={i <= 1 ? '#51cf66' : i === 2 ? '#ffd43b' : '#ff6b6b'} />)}
+                  </RBar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+          {aim.pre_aim_hist?.length > 0 && (
+            <div className="card">
+              <h3><Icon name="target-arrows" color="var(--blue)" />{t('Pre-aim error distribution')}</h3>
+              <ResponsiveContainer width="100%" height={190}>
+                <BarChart data={aim.pre_aim_hist}>
+                  <XAxis dataKey="bucket" stroke="#8b95a8" fontSize={11} />
+                  <YAxis stroke="#8b95a8" fontSize={12} width={30} allowDecimals={false} />
+                  <Tooltip {...tip} />
+                  <RBar dataKey="count" name={t('Fights')} radius={[6, 6, 0, 0]}>
+                    {aim.pre_aim_hist.map((d, i) => <Cell key={i} fill={i <= 1 ? '#51cf66' : i === 2 ? '#ffd43b' : '#ff6b6b'} />)}
+                  </RBar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="section"><Icon name="person" color="var(--blue)" />{t('Movement')}</div>
       <div className="stats">
