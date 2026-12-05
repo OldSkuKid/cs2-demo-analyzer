@@ -41,7 +41,7 @@ class Builder:
         self.ev["player_death"].append({
             "tick": self.tick(r, t), "attacker_steamid": killer, "attacker_name": self.name(killer) if killer else None,
             "user_steamid": victim, "user_name": self.name(victim), "weapon": f"weapon_{weapon}", "headshot": hs,
-            "user_last_place_name": place, "assister_steamid": None, "assister_name": None,
+            "user_last_place_name": place, "attacker_last_place_name": place, "assister_steamid": None, "assister_name": None,
             "total_rounds_played": r - 1, "is_warmup_period": False})
         self.hurt(r, t - 0.01, killer, victim, 100, weapon)
 

@@ -120,7 +120,8 @@ def test_coach_hub_root_causes_film_room_missions_cheatsheet_and_ai(tmp_path):
     assert coach.evaluate_missions(db, "1")[0]["status"] == "graduated"
 
     # Pre-queue map cheat sheet
-    cs = coach.map_cheat_sheet(db, "1", "de_ancient")
+    with patch.object(coach, "CHEAT_MIN_FIGHTS", 6):    # the synthetic history is small
+        cs = coach.map_cheat_sheet(db, "1", "de_ancient")
     assert cs["matches"] == 4 and cs["mantra_zh"]
     assert cs["keep_doing"] or cs["stop_doing"]
 
