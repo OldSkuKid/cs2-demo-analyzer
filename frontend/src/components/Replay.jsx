@@ -9,6 +9,9 @@ const SIDE = { T: '#e8b04b', CT: '#5c9ded' }
 const NADE = { smoke: 'rgba(206,212,218,.55)', molotov: 'rgba(232,89,12,.55)', flash: 'rgba(255,255,255,.9)', he: 'rgba(148,216,45,.8)' }
 const UTIL_BADGE = { S: ['#ced4da', 'Smoke'], F: ['#ffd43b', 'Flash'], H: ['#94d82d', 'HE'], M: ['#ff922b', 'Molotov'], D: ['#8b95a8', 'Decoy'], C: ['#f06595', 'C4'] }
 
+// seconds since freeze time ended, as m:ss (negative = still in freeze time)
+const clock = (s) => { const a = Math.abs(s), m = Math.floor(a / 60), r = Math.floor(a % 60); return `${s < 0 ? '-' : ''}${m}:${String(r).padStart(2, '0')}` }
+
 function parseUtil(str) {
   if (!str) return []
   const out = []
@@ -144,7 +147,9 @@ export default function Replay({ matchId, map, round, focus, rounds = [], setRou
       const q1 = P(kf.kx, kf.ky), q2 = P(kf.x, kf.y)
       if (q1 && q2) { ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(...q1); ctx.lineTo(...q2); ctx.stroke() }
     }
-    for (const p of data.players) {
+    const labels = []      // name tags already drawn: move or drop a tag that would overlap one
+    const drawOrder = [...data.players].sort((a, b) => (a.steamid === focus ? -1 : b.steamid === focus ? 1 : 0))
+    for (const p of drawOrder) {
       const tr = data.tracks[p.steamid]; if (!tr) continue
       const f0 = tr[i], f1 = tr[i + 1] || f0
       if (!f0 || !f0[4]) continue
@@ -192,7 +197,14 @@ export default function Replay({ matchId, map, round, focus, rounds = [], setRou
       ctx.fillStyle = hp > 50 ? '#51cf66' : hp > 20 ? '#ffd43b' : '#ff6b6b'
       ctx.fillRect(q[0] - 11, q[1] + rDot + 3, 22 * (hp / 100), 3)
       ctx.font = `${isMe ? 700 : 500} 11px Inter, sans-serif`; ctx.fillStyle = isMe ? '#fff' : 'rgba(232,235,242,.85)'
-      ctx.fillText(`${diffFloor ? (onLower ? '▼' : '▲') : ''}${(p.name || '').slice(0, 12)}`, q[0] + 10, q[1] - 8)
+      const label = `${diffFloor ? (onLower ? '▼' : '▲') : ''}${(p.name || '').slice(0, 12)}`
+      const lw = ctx.measureText(label).width, lh = 12
+      const hits = (lx, ly) => labels.some((b) => lx < b[0] + b[2] && lx + lw > b[0] && ly - lh < b[1] && ly > b[1] - b[3])
+      let placed = null
+      for (const [dx, dy] of [[10, -8], [10, 18], [-10 - lw, -8], [-10 - lw, 18], [10, -20], [-10 - lw, -20]]) {
+        if (!hits(q[0] + dx, q[1] + dy)) { placed = [q[0] + dx, q[1] + dy]; break }
+      }
+      if (placed) { ctx.fillText(label, placed[0], placed[1]); labels.push([placed[0], placed[1], lw, lh]) }
       ctx.restore()
     }
     ctx.font = '700 15px Inter, sans-serif'; ctx.fillStyle = '#fff'
@@ -214,6 +226,7 @@ export default function Replay({ matchId, map, round, focus, rounds = [], setRou
         <div className="row" style={{ marginTop: 10 }}>
           <button className="btn primary" onClick={() => { if (pos >= tmax) setPos(tmin); setPlaying(!playing) }}>{t(playing ? 'Pause' : 'Play')}</button>
           <input type="range" min={tmin} max={tmax} step="0.05" value={pos} onChange={(e) => { setPos(+e.target.value); setPlaying(false) }} />
+          <span className="clock" title={t('replay_clock_tip')}>{clock(pos)} / {clock(tmax)}</span>
           <select value={speed} onChange={(e) => setSpeed(+e.target.value)}>{[0.5, 1, 2, 4, 8].map((s) => <option key={s} value={s}>{s}×</option>)}</select>
         </div>
         <div className="row wrap" style={{ marginTop: 8, gap: 8 }}>

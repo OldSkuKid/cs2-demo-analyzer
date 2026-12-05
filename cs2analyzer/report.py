@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from . import __version__
-from .analysis import build_timelines, player_stats, prepare
+from .analysis import build_timelines, player_stats, prepare, team_scores
 from .insights import generate_insights
 
 
@@ -140,6 +140,7 @@ def build_base_report(p, stats: pd.DataFrame | None = None, aim_cache=None, ut_d
     start_side = dict(zip(first["steamid"], first["side"])) if len(first) else {}
     team_sides = {f"{int(r)}:{s}": sd for r, s, sd in zip(p.teams["round"], p.teams["steamid"], p.teams["side"])} if len(p.teams) else {}
     t_wins = int((p.rounds["winner"] == "T").sum())
+    ts = team_scores(p)
     return _clean({
         "analyzer_version": __version__,
         "map": p.data.map_name,
@@ -148,6 +149,9 @@ def build_base_report(p, stats: pd.DataFrame | None = None, aim_cache=None, ut_d
         "tickrate": p.data.tickrate,
         "rounds_played": int(len(p.rounds)),
         "round_wins": {"T": t_wins, "CT": int((p.rounds["winner"] == "CT").sum())},
+        "team_scores": {"A": ts["A"], "B": ts["B"]},
+        "team_of": ts["team_of"],
+        "half_after": ts["half_after"],
         "first_contact_avg_time": fc_avg,
         "scoreboard": scoreboard,
         "timelines": timelines,
@@ -215,6 +219,9 @@ def materialize_report(base: dict, player: str | None = None) -> dict:
         "tickrate": base.get("tickrate"),
         "rounds_played": base.get("rounds_played", 0),
         "round_wins": base.get("round_wins"),
+        "team_scores": base.get("team_scores"),
+        "team_of": base.get("team_of") or {},
+        "half_after": base.get("half_after"),
         "player_focus": focus_name,
         "player_focus_steamid": sid,
         "summary": summary,

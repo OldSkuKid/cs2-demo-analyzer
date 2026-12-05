@@ -64,7 +64,9 @@ class Importer:
             known = history.known_match_ids(self.db)
             sizes = history.known_match_sizes(self.db) if self.db is not None else {}
             new = []
-            for d in list_demos(folder):
+            demos = list_demos(folder)
+            self.state["in_folder"] = len(demos)
+            for d in demos:
                 p = d["path"]
                 mid = history.match_id_for(p)
                 if mid not in known or (mid in sizes and os.path.getsize(p) != sizes[mid]):

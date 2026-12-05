@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import threading
 import webbrowser
 from collections import OrderedDict
@@ -199,7 +200,11 @@ def state():
         if len(r) and pd.notna(r["name"][0]):
             me_name = str(r["name"][0])
     n = int(db.q("SELECT COUNT(*) n FROM matches")["n"][0])
-    return J({"version": __version__, "settings": pub, "me": me, "me_name": me_name, "matches": n,
+    # Perfect World deletes old demos; their analysis stays in the history, so the history can hold
+    # more matches than the folder has demos. Say how many, so the two counts don't look inconsistent.
+    paths = db.q("SELECT path FROM matches")["path"]
+    gone = int(sum(1 for x in paths if not x or not os.path.exists(str(x))))
+    return J({"version": __version__, "settings": pub, "me": me, "me_name": me_name, "matches": n, "matches_without_file": gone,
               "import": importer.status(), "assets": maps.asset_status()})
 
 
@@ -386,7 +391,8 @@ def player_hist(steamid: str):
 def matches(steamid: str | None = None):
     def _load():
         if steamid:
-            df = db.q("""SELECT m.*, pm.rating, pm.kills, pm.deaths, pm.assists, pm.adr, pm.match_result, pm.rounds_won
+            df = db.q("""SELECT m.*, pm.rating, pm.kills, pm.deaths, pm.assists, pm.adr, pm.match_result, pm.rounds_won,
+                                pm.team_score, pm.opp_score
                          FROM matches m JOIN player_matches pm USING (match_id) WHERE pm.steamid = ?
                          ORDER BY m.played_at DESC""", [steamid])
         else:
@@ -648,9 +654,8 @@ def digest_ep(steamid: str):
             return {"match": None, "mission": None}
         last_row = h.sort_values("played_at").iloc[-1]
         mid = str(last_row["match_id"])
-        mr = db.q("SELECT wins_t, wins_ct FROM matches WHERE match_id = ?", [mid])
-        wt = int(mr["wins_t"].iloc[0]) if len(mr) else 0
-        wc = int(mr["wins_ct"].iloc[0]) if len(mr) else 0
+        ts_ = last_row.get("team_score")
+        os_ = last_row.get("opp_score")
         rat_1 = _get_ratings(steamid, None, 1)
         ms = coach.evaluate_missions(db, steamid)
         act = next((m for m in ms if m.get("status") == "active"), None)
@@ -666,7 +671,8 @@ def digest_ep(steamid: str):
         return {
             "match": {
                 "match_id": mid, "map": last_row["map"], "played_at": str(last_row["played_at"])[:16],
-                "wins_t": wt, "wins_ct": wc, "match_result": last_row["match_result"],
+                "team_score": None if pd.isna(ts_) else int(ts_), "opp_score": None if pd.isna(os_) else int(os_),
+                "match_result": last_row["match_result"],
                 "kills": int(last_row["kills"]), "deaths": int(last_row["deaths"]),
                 "adr": round(float(last_row["adr"]), 1), "rating": round(float(last_row["rating"]), 2) if pd.notna(last_row["rating"]) else None,
                 "rating_3": rat_1.get("rating_3"), "leetify": rat_1.get("leetify"), "rws": rat_1.get("rws"),

@@ -389,6 +389,30 @@ Object.assign(EN, {
 ZH.guide_intro = '所有進階分析都刻意收進簡潔分頁與展開抽屜中，不干擾平常看診斷。直接依你的目的點選下方任一項即可一鍵跳轉，或隨時按 Ctrl+K 搜尋。'
 ZH.atlas_hover_hint = '將滑鼠移到雷達圖上的任一條箭頭，可檢視該顆道具的投擲起點、落點報點與致盲/傷害成果；直接點擊即可跳進該回合 2D 復盤。'
 
+// v1.8.2: audit fixes
+Object.assign(EN, {
+  history_kept: '{n} without demo file', history_kept_tip: 'Perfect World deletes old demos. {n} match(es) in your history no longer have a demo file; their analysis is kept.',
+  demos_in_folder: '{n} demos in folder', score_by_team_tip: 'Score by team. Teams swap sides at halftime, so this is not T wins vs CT wins.',
+  not_in_match: 'You are not in this match (or your in-game name / account is not set).', pick_player_hint: 'Pick a player to see this match from their side:',
+  in_n_demos: '{n} demos', draw_tip: 'Draws and matches that ended without a winner', D_short: 'D', off_frame: '{n} off-frame',
+  replay_clock_tip: 'Time since freeze time ended / length of this round',
+  placement_note: 'Each dot is where your crosshair was, relative to the enemy, when you fired (crouching enemies scaled to standing). It is not where the bullet landed: a red dot on the body means the shot missed anyway (moving, recoil or spread), and a green dot outside means the enemy was moving or crouching. The first bullet has no recoil, so it shows your crosshair placement.',
+})
+Object.assign(ZH, {
+  history_kept: '{n} 場 demo 檔已被刪除', history_kept_tip: '完美世界會自動刪除舊 demo。歷史中有 {n} 場的 demo 檔已不在資料夾，但分析結果仍保留。',
+  demos_in_folder: '資料夾內 {n} 個 demo', score_by_team_tip: '依隊伍計分。上下半場會換邊，所以不是 T 勝場對 CT 勝場。',
+  'Your team': '我方', Opponents: '對手', 'Started T': '先 T 隊', 'Started CT': '先 CT 隊', 'Halftime: sides swap': '半場換邊', Half: '半場',
+  not_in_match: '你不在這場比賽（或還沒在設定填你的遊戲名稱）。', pick_player_hint: '選一位玩家，用他的視角看這場：', Metric: '項目',
+  in_n_demos: '{n} 場 demo', 'post-plant': '下包後', draw_tip: '平手或沒分出勝負的比賽', D_short: '平',
+  'Head height': '頭部高度', off_frame: '{n} 發超出畫面', 'Arm / leg hit': '打中手腳', 'Crosshair at the shot': '開槍瞬間的準心位置', Other: '其他',
+  replay_clock_tip: '凍結時間結束後經過的時間 / 這回合長度', '1.00 = average': '1.00 = 平均',
+  placement_note: '每個點是你開槍那一刻、準心相對敵人身體的位置（蹲下的敵人已換算成站姿），不是子彈實際落點：紅點落在身上代表還是沒打中（移動、後座力或散布），綠點在身體外代表對手正在移動或蹲下。第一發沒有後座力，等於你的準心擺放。',
+  'Trade denials': '5 秒內連殺', Untraded: '隊友在旁沒補到',
+  AWP: 'AWP', 'Angle Hold': '架槍', Entry: '突破', 'Space Maker': '開空間', Clutch: '殘局', 'Late Round': '回合後段', Utility: '道具',
+  'Trade Support': '跟隊支援', Anchor: '守點', 'High Survival': '高存活', Versatile: '全能',
+  'Last 7 days': '近 7 天', 'Last 30 days': '近 30 天', 'All time': '全部',
+})
+
 // hover explanations: find the English label behind the text on screen
 let REV = null
 export const tipFor = (lang, text) => {

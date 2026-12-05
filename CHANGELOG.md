@@ -4,9 +4,25 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
-## [1.8.1] - 2026-12-05
+## [1.8.2] - 2026-12-05
 
-- 
+Fixes from the v1.8.1 audit.
+
+### Fixed
+- Match scores are counted per team, not T wins vs CT wins: teams swap sides at halftime, so scores like 11 : 7 or 17 : 7 in MR12 were wrong. The match list shows your team first (green win / red loss), the match page shows "our team : opponents" and a halftime divider between the halves.
+- A demo that stops in the middle of a round no longer counts that unfinished round (score 5 : 6 with 12 rounds).
+- Perfect World demos: a round now ends when it is decided (last kill, defuse, explosion), not ~7 s later when everyone respawns. The 2D replay no longer runs into the next round's freeze time with everybody alive and next round's money and guns.
+- Match page: when you are not in the match (or your name isn't set) it says so and lets you pick a player, instead of a table full of "–" and "no obvious problems".
+- Coach: the "shooting while moving" leak is only shown when stopping actually wins you more fights (it could say 24% → "drops to" 25%); skill deltas use the rounded numbers shown (47 vs 58 is −11).
+- W/L header counts draws; the economy matchup table keeps rounds with an unknown buy, so its K and D add up to your totals.
+- Win-probability swing takes the clock into account (time left to plant, time left to defuse), so 1v1s are no longer always ±50% and post-plant 1v1s ±70%.
+- Cheat sheet: "per round" instead of "per match" for kills per round.
+
+### Changed
+- "Not traded" is only counted as a mistake when a living teammate was within ~19 m and your killer survived. Dying with nobody near is no longer blamed on missing trades everywhere.
+- Trade stats live in one place (Team & opponents → teammates table). They were repeated in highlights, coach advice, first-death insights and the trend list.
+- Small samples are no longer advice: cheat-sheet roles and duo holds need 15+ rounds, strong/weak spots 12+ fights; "rotator" / "retaker" are not suggested as a pre-round plan; best teammate needs 3+ matches together; rivals must be met in 2+ matches; CT duo holds need 10+ rounds.
+- Cheat-sheet spot advice says what it measures ("deaths usually 50 s after the round starts") instead of "about 50 s cautious solo".
 
 ## [1.8.1] - 2026-12-05
 

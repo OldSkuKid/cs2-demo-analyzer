@@ -3,7 +3,7 @@ import { Link, NavLink, Route, Routes } from 'react-router-dom'
 import { api } from './api'
 import HoverTips from './components/HoverTips'
 import Icon, { IconCtx, useIconSet } from './components/Icon'
-import { fmt, mapName, Spinner } from './components/ui'
+import { fmt, mapName, setUiLang, Spinner } from './components/ui'
 import { LangCtx, useT } from './i18n'
 import Overview from './pages/Overview'
 
@@ -36,7 +36,7 @@ function ImportBar({ imp, onRetry }) {
     : imp.total ? t('All demos imported') : t('Waiting for downloads')
   return (
     <div className="importbar">
-      <div className="row between"><span>{head}</span>{imp.total > 0 && <span>{imp.running ? imp.done : ok}/{imp.total}</span>}</div>
+      <div className="row between"><span>{head}</span>{imp.total > 0 && <span>{imp.running ? imp.done : ok}/{imp.total}</span>}{!imp.running && !imp.total && imp.in_folder > 0 && <span>{t('demos_in_folder', { n: imp.in_folder })}</span>}</div>
       {imp.running && <div className="progress"><div style={{ width: `${pctv}%` }} /></div>}
       {waiting.length > 0 && (
         <div className="impnote">
@@ -81,7 +81,7 @@ function Nav({ state, lang, setLang, onImport, onSearch, onGuide }) {
           <button className={lang === 'zh' ? 'on' : ''} onClick={() => setLang('zh')}>中文</button>
           <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
         </div>
-        <div className="ver">v{state?.version} · {state?.matches ?? 0} {t('matches')}</div>
+        <div className="ver" title={state?.matches_without_file ? t('history_kept_tip', { n: state.matches_without_file }) : undefined}>v{state?.version} · {state?.matches ?? 0} {t('matches')}{state?.matches_without_file > 0 && <span className="muted"> · {t('history_kept', { n: state.matches_without_file })}</span>}</div>
       </div>
     </nav>
   )
@@ -97,7 +97,7 @@ function DigestToast({ digest, lang, onClose }) {
         <button className="btn small" style={{ padding: '1px 7px' }} onClick={onClose}>✕</button>
       </div>
       <div style={{ fontWeight: 750, fontSize: '.92rem' }}>
-        {mapName(digest.match.map)} · {digest.match.wins_t}:{digest.match.wins_ct} ({t(digest.match.match_result === 'win' ? 'Win' : digest.match.match_result === 'loss' ? 'Loss' : 'Draw')})
+        {mapName(digest.match.map)} · {digest.match.team_score}:{digest.match.opp_score} ({t(digest.match.match_result === 'win' ? 'Win' : digest.match.match_result === 'loss' ? 'Loss' : 'Draw')})
       </div>
       <div className="muted" style={{ fontSize: '.8rem', marginTop: 2 }}>
         {digest.match.kills}/{digest.match.deaths} · ADR {fmt(digest.match.adr)}
@@ -155,6 +155,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   const setLang = (l) => { setLangState(l); api.settings({ lang: l }) }
+  setUiLang(lang)
   const onImport = () => api.startImport().then(load)
   return (
     <IconCtx.Provider value={icons}>

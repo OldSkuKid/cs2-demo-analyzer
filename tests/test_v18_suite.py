@@ -116,7 +116,7 @@ def test_v18_schema_economy_clutches_trajectories_digest(v18_env):
 
     # Schema version must be 5
     ver = test_db.q("SELECT v FROM meta WHERE k = 'schema'")["v"][0]
-    assert ver == "5"
+    assert ver == history.SCHEMA_VERSION
 
     # Match report: economy_timeline & bad_force_t & unused_util_avg
     rm = c.get(f"/api/match/{mid}?player=1")

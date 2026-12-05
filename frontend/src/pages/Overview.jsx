@@ -5,7 +5,7 @@ import Icon from '../components/Icon'
 import MapCanvas from '../components/MapCanvas'
 import Place from '../components/Place'
 import SortTable from '../components/SortTable'
-import { Badge, Bar, Empty, fmt, mapName, sideChip, Spinner, Stat } from '../components/ui'
+import { Badge, Bar, Empty, fmt, mapName, sideChip, Spinner, Stat, fmt0 } from '../components/ui'
 import { pick, useLang, useT } from '../i18n'
 
 const AICoachDrawer = lazy(() => import('../components/AICoachDrawer'))
@@ -151,7 +151,7 @@ export default function Overview({ state, tick }) {
         <h1>{ov.name}</h1>
         <div className="sub">
           {arch?.title && <span className="chip" style={{ borderColor: 'var(--accent)', color: 'var(--accent2)' }}>{zh ? arch.title_zh : arch.title}</span>}
-          <span className="chip">{T.matches} {t('matches')} · <span className="good">{T.wins}W</span> / <span className="bad">{T.losses}L</span></span>
+          <span className="chip">{T.matches} {t('matches')} · <span className="good">{T.wins}W</span> / <span className="bad">{T.losses}L</span>{T.matches - T.wins - T.losses > 0 && <> / <span className="muted" title={t('draw_tip')}>{T.matches - T.wins - T.losses}{t('D_short')}</span></>}</span>
           {rat?.rating_3 != null && (
             <button className="chip clickchip" onClick={() => setView('rating', 'ratings')}>HLTV 3.0: <b>{fmt(rat.rating_3, 2)}</b></button>
           )}
@@ -175,7 +175,7 @@ export default function Overview({ state, tick }) {
       </div>
 
       <div className="stats">
-        <Stat label="K / D" value={`${T.kills} / ${T.deaths}`} icon="skull-crossed-bones" />
+        <Stat label="K / D" value={<span className="kd-v">{T.kills}<span className="muted">/</span>{T.deaths}<small>{fmt(T.kills / Math.max(1, T.deaths), 2)}</small></span>} icon="skull-crossed-bones" />
         <Stat label="ADR" value={T.adr} icon="health-normal" />
         <Stat label="KAST" value={T.kast} suffix="%" icon="backup" />
         <Stat label={t('HS %')} value={T.hs_pct} suffix="%" icon="headshot" />
@@ -258,8 +258,8 @@ export default function Overview({ state, tick }) {
             <div className="card"><h3><Icon name="gunshot" color="var(--accent)" />{t('Shooting')}</h3>
               <SortTable rows={ov.shooting.filter((x) => x.first_shots >= 5)} rowKey={(x) => x.wclass} defaultSort="first_shots"
                 columns={[{ key: 'wclass', label: t('Weapon'), num: false, render: (x) => t(x.wclass) }, { key: 'first_shots', label: t('Fights') },
-                  { key: 'moving_pct', label: t('First bullet while moving'), cls: (x) => (x.moving_pct > 30 ? 'bad' : ''), render: (x) => `${fmt(x.moving_pct)}%` },
-                  { key: 'first_hit_pct', label: t('First-bullet hit rate'), render: (x) => `${fmt(x.first_hit_pct)}%` }]} />
+                  { key: 'moving_pct', label: t('First bullet while moving'), cls: (x) => (x.moving_pct > 30 ? 'bad' : ''), render: (x) => `${fmt0(x.moving_pct)}%` },
+                  { key: 'first_hit_pct', label: t('First-bullet hit rate'), render: (x) => `${fmt0(x.first_hit_pct)}%` }]} />
             </div>
           </div>
           <div className="grid g2" style={{ marginTop: 14 }}>

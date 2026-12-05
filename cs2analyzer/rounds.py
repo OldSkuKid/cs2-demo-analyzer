@@ -177,6 +177,13 @@ def finalize_rounds(data, rounds: pd.DataFrame, round_teams: pd.DataFrame) -> pd
                 if len(winners) and not sides.empty:
                     rounds.at[i, "winner"] = sides.mode().iloc[0]
             prev = cur
+    # a demo that stops mid-round (abandoned match, recording cut) leaves a last round nobody won:
+    # it is not a played round, so it must not count in the score, KAST, ADR or the round list
+    while len(rounds) and rounds.iloc[-1]["end_source"] == "demo_end" and pd.isna(rounds.iloc[-1]["winner"]):
+        rounds = rounds.iloc[:-1]
+        notes = getattr(data, "notes", None)
+        if notes is not None:
+            notes.append("The demo stops in the middle of the last round; that round is left out.")
     # reasons
     plants = assign_rounds(data.event("bomb_planted"), rounds)
     defuses = assign_rounds(data.event("bomb_defused"), rounds)
@@ -202,4 +209,37 @@ def finalize_rounds(data, rounds: pd.DataFrame, round_teams: pd.DataFrame) -> pd
                 elif r["winner"] == "CT":
                     reason = "time_ran_out"
         rounds.at[i, "reason"] = reason
+    return _true_round_ends(data, rounds, deaths, defuses, round_teams)
+
+
+ROUND_RESTART_DELAY_S = 7.0     # mp_round_restart_delay: the gap between a round's result and the next round's respawn
+
+
+def _true_round_ends(data, rounds, deaths, defuses, round_teams) -> pd.DataFrame:
+    """round_officially_ended fires when the next round respawns everyone, ~7 s after the round was decided.
+    Move end_tick back to the moment the round was decided, so the replay, after-round frags and round
+    durations don't run into the next round's freeze time (window_end_tick keeps the old boundary)."""
+    tr = data.tickrate
+    delay = int(ROUND_RESTART_DELAY_S * tr)
+    for i, r in rounds.iterrows():
+        if r["end_source"] != "round_officially_ended":
+            continue
+        off = int(r["end_tick"])
+        lo = int(r["freeze_end_tick"])
+        guess = max(lo, off - delay)
+        real = None
+        rn = r["round"]
+        if r["reason"] == "bomb_defused" and len(defuses):
+            d = defuses[(defuses["round"] == rn) & (defuses["tick"] <= off)]
+            if len(d):
+                real = int(d["tick"].max())
+        elif r["reason"] == "elimination" and len(deaths) and "user_steamid" in deaths.columns:
+            loser = {"T": "CT", "CT": "T"}.get(r["winner"])
+            team = round_teams[(round_teams["round"] == rn) & (round_teams["side"] == loser)]["steamid"]
+            d = deaths[(deaths["round"] == rn) & (deaths["tick"] <= off) & deaths["user_steamid"].isin(set(team))]
+            if len(d):
+                real = int(d["tick"].max())
+        if real is None or real < off - delay - int(3 * tr):
+            real = guess        # explosion / time out: the result is announced a fixed delay before respawn
+        rounds.at[i, "end_tick"] = max(lo, min(real, off))
     return rounds

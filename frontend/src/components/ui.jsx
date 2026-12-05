@@ -4,6 +4,8 @@ import Icon from './Icon'
 export const ratingColor = (r) => r == null ? '#5b6577' : r >= 1.3 ? '#51cf66' : r >= 1.1 ? '#94d82d' : r >= 0.95 ? '#ffd43b' : r >= 0.8 ? '#ff922b' : '#ff6b6b'
 export const sevColor = { high: '#ff6b6b', medium: '#ffd43b', low: '#74c0fc', info: '#51cf66', positive: '#51cf66' }
 export const fmt = (v, d = 1) => v == null || Number.isNaN(v) ? '–' : typeof v === 'number' ? (Number.isInteger(v) && d !== 2 ? v : v.toFixed(d)) : v
+// percentages are shown as whole numbers everywhere, so highlights and tables agree (74%, not 74% here and 74.3% there)
+export const fmt0 = (v) => v == null || Number.isNaN(v) ? '–' : Math.round(v)
 export const pct = (v) => v == null ? '–' : `${Math.round(v * 100)}%`
 const WEAPONS = {
   ak47: 'AK-47', m4a1_silencer: 'M4A1-S', m4a1: 'M4A4', awp: 'AWP', ssg08: 'SSG 08 (鳥狙)', galilar: 'Galil AR', famas: 'FAMAS',
@@ -24,7 +26,21 @@ export function useEscape(onClose, active = true) {
     return () => window.removeEventListener('keydown', h)
   }, [onClose, active])
 }
-export const mapName = (m) => (m || '').replace(/^de_|^cs_/, '')
+// the language picked in the app, for helpers that render names outside a component (set by App on every render)
+let UI_LANG = 'zh'
+export const setUiLang = (l) => { UI_LANG = l || 'zh' }
+const MAPS = {
+  mirage: ['Mirage', '荒漠迷城'], dust2: ['Dust II', '炙熱沙城 II'], inferno: ['Inferno', '煉獄小鎮'], nuke: ['Nuke', '核子危機'],
+  ancient: ['Ancient', '遠古遺跡'], anubis: ['Anubis', '阿努比斯'], overpass: ['Overpass', '死亡遊樂園'], vertigo: ['Vertigo', '殞命大廈'],
+  train: ['Train', '列車停放站'], cache: ['Cache', '死城之謎'], italy: ['Italy', '義大利小鎮'], office: ['Office', '辦公室'],
+}
+export const mapName = (m) => {
+  const k = (m || '').replace(/^de_|^cs_/, '')
+  const n = MAPS[k]
+  return n ? n[UI_LANG === 'zh' ? 1 : 0] : k
+}
+const SOURCES = { perfectworld: ['Perfect World', '完美世界'], '5e': ['5E', '5E'], faceit: ['FACEIT', 'FACEIT'], valve: ['Valve MM', '官方匹配'], esea: ['ESEA', 'ESEA'] }
+export const sourceName = (s) => (SOURCES[s] ? SOURCES[s][UI_LANG === 'zh' ? 1 : 0] : s || '')
 
 export function Badge({ r, sm }) {
   return <span className={`badge${sm ? ' sm' : ''}`} style={{ background: ratingColor(r) }}>{r == null ? '–' : r.toFixed(2)}</span>

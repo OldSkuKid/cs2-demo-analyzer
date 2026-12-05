@@ -3,7 +3,7 @@ import { Bar as RBar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
 import SortTable from './SortTable'
-import { Bar, fmt, LazyDetails, weaponName } from './ui'
+import { Bar, fmt, LazyDetails, weaponName, fmt0 } from './ui'
 
 const W = 70, H = 84   // game units shown around the target (x: -70..70, y: 0..84)
 const tip = { contentStyle: { background: '#121925', border: '1px solid #222c3f', borderRadius: 10 }, labelStyle: { color: '#e8ebf2' } }
@@ -22,17 +22,26 @@ function Body() {
     </g>
   )
 }
+// one colour per hit area, shared by the scatter plot and the "where your hits land" bars
+export const HG_COLOR = { head: '#4dabf7', neck: '#51cf66', chest: '#51cf66', stomach: '#51cf66', miss: '#ff6b6b', limb: '#8ce99a' }
+const hgColor = (g) => HG_COLOR[g] || HG_COLOR.limb
 function Placement({ pts, spray }) {
+  const t = useT()
+  const inside = (p) => Math.abs(p.h_off) < W && p.v_off > 0 && p.v_off < H
+  const shown = pts.filter(inside)
+  // misses first, then body hits, head hits last so they stay visible on top
+  const rank = (p) => (!p.hit ? 0 : p.hitgroup === 'head' ? 2 : 1)
+  const sorted = [...shown].sort((a, b) => rank(a) - rank(b))
   return (
     <svg viewBox={`${-W} ${-H} ${2 * W} ${H + 4}`} style={{ width: '100%', maxWidth: 420, background: '#0b1019', borderRadius: 14, border: '1px solid var(--line)' }}>
       <Body />
-      {pts.filter((p) => Math.abs(p.h_off) < W && p.v_off > 0 && p.v_off < H).map((p, i) => {
-        const x = p.h_off, y = -p.v_off
-        const c = p.hit ? (p.hitgroup === 'head' ? '#51cf66' : '#94d82d') : '#ff6b6b'
-        return <circle key={i} cx={x} cy={y} r={spray ? 0.9 : 1.3} fill={c} fillOpacity={spray ? 0.5 : 0.8} />
+      {sorted.map((p, i) => {
+        const c = p.hit ? hgColor(p.hitgroup) : HG_COLOR.miss
+        const head = p.hit && p.hitgroup === 'head'
+        return <circle key={i} cx={p.h_off} cy={-p.v_off} r={(spray ? 0.9 : 1.3) * (head ? 1.4 : 1)} fill={c} fillOpacity={head ? 0.95 : spray ? 0.5 : 0.75} />
       })}
-      <text x={W - 2} y={-64 - 1.5} fontSize="3.4" fill="#ffd43b" textAnchor="end">head</text>
-      <text x={-W + 2} y={-H + 5} fontSize="3.4" fill="#8b95a8">{pts.filter((p) => !(Math.abs(p.h_off) < W && p.v_off > 0 && p.v_off < H)).length} off-frame</text>
+      <text x={W - 2} y={-64 - 1.5} fontSize="3.4" fill="#ffd43b" textAnchor="end">{t('Head height')}</text>
+      {pts.length > shown.length && <text x={-W + 2} y={-H + 5} fontSize="3.4" fill="#8b95a8">{t('off_frame', { n: pts.length - shown.length })}</text>}
     </svg>
   )
 }
@@ -89,13 +98,13 @@ export default function AimPanel({ aim: full, overall, openSection }) {
     <div>
       <div className="filters">
         <span className="muted" style={{ fontSize: '.82rem', fontWeight: 700 }}>{t('Weapon')}</span>
-        {main.map((w) => <button key={w.wclass} className={`pill ${sel === w.wclass ? 'on' : ''}`} onClick={() => setWc(w.wclass)}>{zh ? WC_ZH[w.wclass] : w.wclass} <span className="muted">{Math.round(w.share * 100)}%</span></button>)}
+        {main.map((w) => <button key={w.wclass} className={`pill ${sel === w.wclass ? 'on' : ''}`} onClick={() => setWc(w.wclass)}>{zh ? WC_ZH[w.wclass] || w.wclass : w.wclass} <span className="muted">{Math.round(w.share * 100)}%</span></button>)}
         <button className={`pill ${sel === 'all' ? 'on' : ''}`} onClick={() => setWc('all')}>{t('All weapons')}</button>
         {roleLbl && <span className="chip" style={{ marginLeft: 'auto' }}>{t(roleLbl)}</span>}
       </div>
       {CLASS_NOTE[sel] && <div className="muted" style={{ fontSize: '.8rem', marginBottom: 6 }}>{t(CLASS_NOTE[sel])}</div>}
       <div className="muted" style={{ fontSize: '.8rem', marginBottom: 10 }}>{t(overall ? 'aim_legend_overall' : 'aim_legend')}</div>
-      <div className="stats">
+      <div className="stats aim7">
         <Cmp refMode={overall} recent={R.first_bullet_height} label={t('First bullet height')} me={aim.first_bullet_height} lobby={L.first_bullet_height} better="higher" suffix=""
           hint={t('Head ≈ 64, chest ≈ 46')} />
         <Cmp refMode={overall} recent={R.head_level_pct} label={t('First bullets at head height')} me={aim.head_level_pct} lobby={L.head_level_pct} better="higher" />
@@ -108,7 +117,7 @@ export default function AimPanel({ aim: full, overall, openSection }) {
 
       <div className="grid g2">
         <div className="card">
-          <h3><Icon name="crosshair" color="var(--accent)" />{t('Bullet placement')}
+          <h3><Icon name="crosshair" color="var(--accent)" />{t('Crosshair at the shot')}
             <span className="hint">
               <span className="seg">
                 <button className={mode === 'first' ? 'on' : ''} onClick={() => setMode('first')}>{t('First bullet')}</button>
@@ -120,8 +129,9 @@ export default function AimPanel({ aim: full, overall, openSection }) {
             <Placement pts={mode === 'first' ? aim.placement_first || [] : aim.placement_spray || []} spray={mode === 'spray'} />
           </div>
           <div className="legend" style={{ marginTop: 10 }}>
-            <span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#51cf66' }} />{t('Head hit')}</span>
-            <span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#94d82d' }} />{t('Body hit')}</span>
+            <span><i style={{ width: 9, height: 9, borderRadius: 9, background: HG_COLOR.head }} />{t('Head hit')}</span>
+            <span><i style={{ width: 9, height: 9, borderRadius: 9, background: HG_COLOR.chest }} />{t('Body hit')}</span>
+            <span><i style={{ width: 9, height: 9, borderRadius: 9, background: HG_COLOR.limb }} />{t('Arm / leg hit')}</span>
             <span><i style={{ width: 9, height: 9, borderRadius: 9, background: '#ff6b6b' }} />{t('Miss')}</span>
           </div>
           <div className="muted" style={{ fontSize: '.8rem' }}>{t('placement_note')}</div>
@@ -131,10 +141,10 @@ export default function AimPanel({ aim: full, overall, openSection }) {
           {hg.map((g) => (
             <div key={g.group} style={{ marginBottom: 9 }}>
               <div className="row between" style={{ fontSize: '.85rem', marginBottom: 4 }}>
-                <span>{zh ? HG_ZH[g.group] || g.group : g.group.replace('_', ' ')}</span>
+                <span>{zh ? HG_ZH[g.group] || t('Other') : g.group.replace('_', ' ')}</span>
                 <span className="muted">{g.hits} · {Math.round(g.share * 100)}%</span>
               </div>
-              <Bar value={g.share} color={g.group === 'head' ? '#51cf66' : g.group === 'chest' || g.group === 'neck' ? '#94d82d' : '#ffd43b'} />
+              <Bar value={g.share} color={hgColor(g.group)} />
             </div>
           ))}
           <h3 style={{ marginTop: 18 }}><Icon name="bullets" color="#adb5bd" />{t('Accuracy by bullet number')}</h3>
@@ -156,11 +166,11 @@ export default function AimPanel({ aim: full, overall, openSection }) {
         <div className="card">
           <SortTable rows={aim.by_weapon || []} rowKey={(w) => w.wclass} defaultSort="engagements"
             columns={[{ key: 'wclass', label: t('Weapon'), num: false, render: (w) => (zh ? WC_ZH[w.wclass] || w.wclass : w.wclass) },
-              { key: 'engagements', label: t('Fights') }, { key: 'hit_any_pct', label: t('Landed a hit'), render: (w) => `${fmt(w.hit_any_pct)}%` },
-              { key: 'first_bullet_hit_pct', label: t('1st bullet hit'), render: (w) => `${fmt(w.first_bullet_hit_pct)}%` },
+              { key: 'engagements', label: t('Fights') }, { key: 'hit_any_pct', label: t('Landed a hit'), render: (w) => `${fmt0(w.hit_any_pct)}%` },
+              { key: 'first_bullet_hit_pct', label: t('1st bullet hit'), render: (w) => `${fmt0(w.first_bullet_hit_pct)}%` },
               { key: 'shots_to_first_hit', label: t('Shots to 1st hit'), render: (w) => fmt(w.shots_to_first_hit, 2) },
               { key: 'shots_to_kill', label: t('Shots to kill'), render: (w) => fmt(w.shots_to_kill, 2) },
-              { key: 'hs_kill_pct', label: t('HS kills'), render: (w) => (w.hs_kill_pct == null ? '–' : `${fmt(w.hs_kill_pct)}%`) }]} />
+              { key: 'hs_kill_pct', label: t('HS kills'), render: (w) => (w.hs_kill_pct == null ? '–' : `${fmt0(w.hs_kill_pct)}%`) }]} />
           <div className="muted" style={{ fontSize: '.8rem', marginTop: 8 }}>{t('fights_note', { n: aim.no_hit_engagements })}</div>
         </div>
         <div className="card">
@@ -226,8 +236,8 @@ export default function AimPanel({ aim: full, overall, openSection }) {
           <SortTable rows={(aim.peeks || []).filter((p) => p.count)} rowKey={(p) => p.key} defaultSort="share"
             columns={[{ key: 'label', label: t('Peek'), num: false, render: (p) => (zh ? p.label_zh : p.label) },
               { key: 'share', label: t('Share'), render: (p) => <div className="row" style={{ justifyContent: 'flex-end' }}><div style={{ width: 70 }}><Bar value={p.share} color={p.key === 'moving' ? '#ff6b6b' : '#5c9ded'} /></div>{Math.round(p.share * 100)}%</div> },
-              { key: 'first_hit_pct', label: t('1st bullet hit'), render: (p) => `${fmt(p.first_hit_pct)}%` },
-              { key: 'kill_pct', label: t('Won the fight'), render: (p) => `${fmt(p.kill_pct)}%` }]} />
+              { key: 'first_hit_pct', label: t('1st bullet hit'), render: (p) => `${fmt0(p.first_hit_pct)}%` },
+              { key: 'kill_pct', label: t('Won the fight'), render: (p) => `${fmt0(p.kill_pct)}%` }]} />
         </div>
         <div className="card">
           <h3>{t('Time from stop to first shot')}</h3>

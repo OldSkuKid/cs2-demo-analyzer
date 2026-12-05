@@ -163,7 +163,7 @@ def synergy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
         multi = [r for r in rows if r["matches"] >= 2]
         teammates_out = multi if multi else rows[:5]
 
-        min_r = 4 if len(mids) >= 3 else 2
+        min_r = 10 if len(mids) >= 10 else 4      # fewer rounds than this is noise, not a duo
         duo_holds = _duo_ct_holds(pos, pr, steamid, min_rounds=min_r)
         for dh in duo_holds:
             dh["name"] = names.get(dh["steamid"], dh["steamid"])
@@ -181,13 +181,15 @@ def synergy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
             mk = me_killed[me_killed["steamid"] == osid]
             md = me_died[me_died["killer_steamid"] == osid]
             k, d = len(mk), len(md)
-            if k + d < (3 if len(mids) >= 3 else 2):
+            n_m = len(set(mk["match_id"].tolist()) | set(md["match_id"].tolist()))
+            # a random opponent from one pub match is not someone you will meet again: recurring only
+            if n_m < 2 or k + d < 4:
                 continue
             opp_rows.append({
                 "steamid": osid, "name": names.get(osid, osid),
                 "kills": k, "deaths": d, "net": k - d,
                 "kd": round(k / max(1, d), 2),
-                "matches": len(set(mk["match_id"].tolist()) | set(md["match_id"].tolist())),
+                "matches": n_m,
                 "hs_against_pct": round(100 * float(md["headshot"].fillna(False).astype(bool).mean()), 1) if d else None,
             })
         nemesis = sorted([r for r in opp_rows if r["net"] < 0], key=lambda x: (x["net"], -x["deaths"]))[:6]
@@ -196,20 +198,14 @@ def synergy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
     # Takeaways
     takeaways = []
     if teammates_out:
-        best_duo = max(teammates_out, key=lambda x: (x["round_win_pct"], x["rounds"]))
-        if best_duo["rounds"] >= 15:
+        # only regular teammates: 2 lucky matches with someone must not beat 38 matches with your duo partner
+        regular = [r for r in teammates_out if r["matches"] >= max(3, round(0.1 * len(mids)))]
+        best_duo = max(regular, key=lambda x: (x["round_win_pct"], x["rounds"])) if regular else None
+        if best_duo:
             takeaways.append({
                 "good": best_duo["round_win_pct"] >= 52,
                 "en": f"Best duo synergy with {best_duo['name']}: {best_duo['round_win_pct']:.0f}% round win rate across {best_duo['rounds']} rounds ({best_duo['matches']} matches).",
                 "zh": f"和 {best_duo['name']} 同隊配合最佳：{best_duo['matches']} 場 {best_duo['rounds']} 回合勝率達 {best_duo['round_win_pct']:.0f}%。",
-            })
-        tr_cands = [r for r in teammates_out if (r["my_deaths_together"] or 0) >= 8 and r["trade_rate_received_pct"] is not None]
-        if tr_cands:
-            top_tr = max(tr_cands, key=lambda x: x["trade_rate_received_pct"])
-            takeaways.append({
-                "good": top_tr["trade_rate_received_pct"] >= 20,
-                "en": f"{top_tr['name']} trades {top_tr['trade_rate_received_pct']:.0f}% of your deaths ({top_tr['traded_by_them']}/{top_tr['my_deaths_together']}), and you trade {top_tr['traded_for_them']} of theirs.",
-                "zh": f"{top_tr['name']} 幫你補槍的比例最高：{top_tr['trade_rate_received_pct']:.0f}%（{top_tr['traded_by_them']}/{top_tr['my_deaths_together']} 次），你幫他補了 {top_tr['traded_for_them']} 次。",
             })
     if duo_holds:
         dh = duo_holds[0]

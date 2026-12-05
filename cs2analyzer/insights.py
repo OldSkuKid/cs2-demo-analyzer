@@ -71,11 +71,9 @@ def rule_first_death(p: Prepared, sid: str):
         return []
     traded = mine["traded"].mean()
     msg = (f"You were your team's first death in {len(mine)} of {n} rounds ({rate:.0%}), on average {mine['t'].mean():.1f}s "
-           f"into the round; only {traded:.0%} of those were traded.")
-    msg += " If you're the entry, make sure someone is close enough to trade." if traded < 0.5 else " At least your team is trading you."
-    zh = (f"你在 {len(mine)}/{n} 回合（{rate:.0%}）是隊上第一個陣亡的，平均在 {mine['t'].mean():.1f} 秒；其中只有 {traded:.0%} 被補槍。"
-          + ("如果你是突破手，確保有隊友夠近能補槍。" if traded < 0.5 else "至少隊友有幫你補槍。"))
-    return [_ins("timing", "high" if rate >= 0.4 and traded < 0.5 else "medium", msg, mine["round"], zh=zh,
+           f"into the round.")
+    zh = f"你在 {len(mine)}/{n} 回合（{rate:.0%}）是隊上第一個陣亡的，平均在回合開始後 {mine['t'].mean():.1f} 秒。"
+    return [_ins("timing", "high" if rate >= 0.4 else "medium", msg, mine["round"], zh=zh,
                  rate=round(rate, 2), traded_rate=round(traded, 2), avg_time=round(mine["t"].mean(), 1))]
 
 
@@ -109,25 +107,28 @@ def rule_opening_duels(p: Prepared, sid: str, raw_places: bool = False):
 
 
 def rule_untraded(p: Prepared, sid: str):
+    """Missed trades: you died, a living teammate was close enough to trade, and your killer survived.
+    Dying with nobody near is not counted here (that is spacing / positioning, shown elsewhere)."""
+    from .analysis import death_context
     cfg = p.cfg
-    d = p.deaths[(p.deaths["user_steamid"] == sid) & p.deaths["enemy_kill"] & ~p.deaths["after_end"]]
+    dc = death_context(p)
+    if dc.empty:
+        return []
+    d = dc[dc["steamid"] == sid]
     if len(d) < cfg["untraded_min_deaths"]:
         return []
-    un = d[~d["traded"]]
+    un = d[d["tags"].map(lambda t: "untraded" in t)]
     rate = len(un) / len(d)
-    # compare with everyone in the match: low trade rates are normal in pugs
-    allk = p.deaths[p.deaths["enemy_kill"] & ~p.deaths["after_end"]]
-    match_rate = 1 - allk["traded"].mean() if len(allk) else rate
-    if rate < max(cfg["untraded_rate_medium"], match_rate + cfg["untraded_vs_match_margin"]):
+    allr = float(dc["tags"].map(lambda t: "untraded" in t).mean())
+    if len(un) < 4 or rate < max(0.3, allr + cfg["untraded_vs_match_margin"]):
         return []
-    sev = "high" if rate >= max(cfg["untraded_rate_high"], match_rate + 2 * cfg["untraded_vs_match_margin"]) else "medium"
-    return [_ins("teamplay", sev,
-        f"{len(un)} of your {len(d)} deaths ({rate:.0%}) were not traded within {int(cfg['trade_window_s'])}s, "
-        f"vs {match_rate:.0%} for the lobby overall. You're often fighting too far from teammates — "
-        f"play closer or wait for support before peeking.",
-        un["round"], zh=(f"你的 {len(d)} 次陣亡中有 {len(un)} 次（{rate:.0%}）沒有在 {int(cfg['trade_window_s'])} 秒內被補槍，"
-                         f"全場平均是 {match_rate:.0%}。你常離隊友太遠——靠近一點或等支援再拉。"),
-        rate=round(rate, 2), match_rate=round(match_rate, 2))]
+    rng = round(cfg.get("trade_range_units", 1000.0) * 0.019)
+    return [_ins("teamplay", "medium",
+        f"In {len(un)} of your {len(d)} deaths ({rate:.0%}) a teammate was within ~{rng} m but your killer survived "
+        f"(lobby {allr:.0%}). Peek together with that teammate, or hold back until they are in position to trade.",
+        un["round"], zh=(f"你的 {len(d)} 次陣亡中有 {len(un)} 次（{rate:.0%}）隊友就在約 {rng} 公尺內，對手卻沒被換掉"
+                         f"（全場 {allr:.0%}）。跟附近隊友一起拉，或等他就位能補槍時再出。"),
+        rate=round(rate, 2), match_rate=round(allr, 2))]
 
 
 def rule_utility_timing(p: Prepared, sid: str):

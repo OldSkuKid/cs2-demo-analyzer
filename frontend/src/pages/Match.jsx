@@ -4,7 +4,7 @@ import { api } from '../api'
 import Icon from '../components/Icon'
 import Place from '../components/Place'
 import SortTable from '../components/SortTable'
-import { Badge, Empty, fmt, LazyDetails, mapName, sideChip, Spinner, Stat } from '../components/ui'
+import { Badge, Empty, fmt, LazyDetails, mapName, sideChip, sourceName, Spinner, Stat, fmt0 } from '../components/ui'
 import { noteT, pick, useLang, useT } from '../i18n'
 import { Insight } from './Overview'
 
@@ -63,7 +63,7 @@ function Scoreboard({ rep, nav }) {
       <SortTable rows={teams[s]} rowKey={(p) => p.steamid} defaultSort="rating" onRowClick={(p) => nav(`/player/${p.steamid}`)} rowClass={(p) => (p.steamid === rep.player_focus_steamid ? 'me' : '')}
         columns={[{ key: 'name', label: t('Player'), num: false }, { key: 'rating', label: 'Rating', render: (p) => <Badge sm r={p.rating} /> },
           { key: 'kills', label: 'K' }, { key: 'deaths', label: 'D' }, { key: 'assists', label: 'A' }, { key: 'adr', label: 'ADR', render: (p) => fmt(p.adr) },
-          { key: 'kast', label: 'KAST', render: (p) => `${fmt(p.kast)}%` }, { key: 'hs_pct', label: t('HS %'), render: (p) => `${fmt(p.hs_pct)}%` },
+          { key: 'kast', label: 'KAST', render: (p) => `${fmt(p.kast)}%` }, { key: 'hs_pct', label: t('HS %'), render: (p) => `${fmt0(p.hs_pct)}%` },
           { key: 'opening_kills', label: t('Opening K') }, { key: 'opening_deaths', label: t('Opening D') }, { key: 'multi_kills_3plus', label: t('3K+') },
           { key: 'clutches_won', label: t('Clutch W'), render: (p) => `${p.clutches_won}/${p.clutches_attempted}` },
           { key: 'wpa', label: t('Swing'), render: (p) => (p.wpa == null ? '–' : `${p.wpa >= 0 ? '+' : ''}${fmt(p.wpa)}%`), cls: (p) => (p.wpa == null ? '' : p.wpa >= 0 ? 'good' : 'bad') },
@@ -80,7 +80,7 @@ export default function Match({ state }) {
   const [tab, setTab] = useState(sp.get('round') ? 'replay' : 'ins')
   const [round, setRound] = useState(+(sp.get('round') || 1))
   const initT = sp.get('t') != null ? +sp.get('t') : null
-  const player = state?.me || state?.settings?.my_name
+  const player = sp.get('player') || state?.me || state?.settings?.my_name
   useEffect(() => {
     if (!state) return
     setErr(null)
@@ -94,8 +94,10 @@ export default function Match({ state }) {
   const S = rep.summary || {}, B = rep.baseline || {}, L = S.lobby_avg || {}, R = S.lobby_rank || {}
   const focus = rep.player_focus_steamid
   const res = S.match_result
-  const myStart = rep.start_side?.[focus]
-  const myWins = myStart ? rep.round_wins?.[myStart] : null
+  // score by team (teams swap sides at halftime): yours first when you played, else the team that started T first
+  const TS = rep.team_scores || {}
+  const myTeam = focus ? rep.team_of?.[focus] : null
+  const scoreL = myTeam ? TS[myTeam] : TS.A, scoreR = myTeam ? TS[myTeam === 'A' ? 'B' : 'A'] : TS.B
   const openRound = (r) => { setRound(r); setTab('replay') }
   const cmp = [['Rating', 'rating', 2, 'higher'], ['ADR', 'adr', 1, 'higher'], ['KAST', 'kast', 1, 'higher'], ['HS %', 'hs_pct', 1, 'higher'], ['K/D', 'kd', 2, 'higher'],
     ['Avg death time', 'avg_death_time', 1, 'higher'], ['First fight', 'first_engagement_avg_time', 1, 'higher'], ['Utility timing', 'utility_timing_score', 0, 'higher'], ['Opening K', 'opening_kills', 1, 'higher'], ['Opening D', 'opening_deaths', 1, 'lower']]
@@ -103,10 +105,13 @@ export default function Match({ state }) {
     <div>
       <button className="btn" onClick={() => nav(-1)} style={{ marginBottom: 12 }}>← {t('Back')}</button>
       <div className="hero">
-        <div className="muted" style={{ fontWeight: 700, letterSpacing: '.08em', fontSize: '.78rem' }}>{rep.played_at?.slice(0, 16)} · {rep.source}</div>
+        <div className="muted" style={{ fontWeight: 700, letterSpacing: '.08em', fontSize: '.78rem' }}>{rep.played_at?.slice(0, 16)} · {sourceName(rep.source)}</div>
         <h1>{mapName(rep.map).toUpperCase()}</h1>
         <div className="sub">
-          <span className="chip t">T {rep.round_wins?.T}</span><span className="chip ct">CT {rep.round_wins?.CT}</span>
+          {scoreL != null && <span className="chip score" title={t('score_by_team_tip')}>
+            <span className="muted">{t(myTeam ? 'Your team' : 'Started T')}</span>
+            <b style={{ color: res === 'win' ? 'var(--good)' : res === 'loss' ? 'var(--bad)' : undefined }}>{scoreL} : {scoreR}</b>
+            <span className="muted">{t(myTeam ? 'Opponents' : 'Started CT')}</span></span>}
           {res && <span className="chip" style={{ color: res === 'win' ? 'var(--good)' : res === 'loss' ? 'var(--bad)' : 'var(--mid)' }}>{t(res === 'win' ? 'Win' : res === 'loss' ? 'Loss' : 'Draw')}</span>}
           {S.name && <span className="chip">{S.name} · {S.kills}/{S.deaths}/{S.assists}</span>}
           {S.rating_3 != null && <span className="chip">HLTV 3.0: {fmt(S.rating_3, 2)}</span>}
@@ -120,17 +125,25 @@ export default function Match({ state }) {
       {S.name && <div className="stats">{cmp.slice(0, 7).map(([l, k, d, b]) => <Stat key={k} label={t(l)} value={S[k]} digits={d} delta={B[k]} better={b} suffix={k === 'kast' || k === 'hs_pct' ? '%' : k.includes('time') ? 's' : ''} />)}</div>}
       {B.matches > 0 && <div className="muted" style={{ fontSize: '.78rem', margin: '-10px 0 16px' }}>▲▼ {t('vs usual')} ({t('Last {n} matches', { n: B.matches })})</div>}
 
+      {!S.name && <div className="card notice" style={{ marginBottom: 14 }}>
+        <b>{t('not_in_match')}</b>
+        <div className="muted" style={{ fontSize: '.82rem', margin: '4px 0 8px' }}>{t('pick_player_hint')}</div>
+        <div className="row wrap" style={{ gap: 6 }}>{(rep.scoreboard || []).map((p) => (
+          <button key={p.steamid} className="btn small" onClick={() => nav(`/match/${id}?player=${p.steamid}`, { replace: true })}>{p.name}</button>))}</div>
+      </div>}
+
       {rep.coach && rep.coach.work_on?.length > 0 && <div className="coach">
         {rep.coach.work_on.map((c, i) => <div key={i} className="c"><div className="row"><span className="n">{i + 1}</span><span className="muted" style={{ fontSize: '.75rem', fontWeight: 700 }}>{t('Things to work on')}</span></div><div style={{ marginTop: 4 }}>{lang === 'zh' ? c.zh : c.en}</div></div>)}
         <div className="c" style={{ borderColor: 'rgba(81,207,102,.4)' }}><div className="row"><span className="n" style={{ color: 'var(--good)' }}>✓</span><span className="muted" style={{ fontSize: '.75rem', fontWeight: 700 }}>{t('Went well')}</span></div><div style={{ marginTop: 4 }}>{lang === 'zh' ? rep.coach.went_well.zh : rep.coach.went_well.en}</div></div>
       </div>}
 
       <div className="rstrip">
-        {(rep.timelines || []).map((r) => (
+        {(rep.timelines || []).map((r) => [
           <div key={r.round} className="rbox" onClick={() => openRound(r.round)} title={`${r.winner} · ${t(r.reason)}`}
             style={{ borderColor: r.winner === 'T' ? 'rgba(232,176,75,.55)' : 'rgba(92,157,237,.55)', background: r.focus_won ? 'rgba(81,207,102,.14)' : r.focus_won === false ? 'rgba(255,107,107,.1)' : 'transparent' }}>
             <span>{r.round}</span><Icon name={r.reason === 'bomb_exploded' ? 'bright-explosion' : r.reason === 'bomb_defused' ? 'bolt-cutter' : r.reason === 'time_ran_out' ? 'stopwatch' : 'skull-crossed-bones'} size={13} color={r.winner === 'T' ? '#e8b04b' : '#5c9ded'} />
-          </div>))}
+          </div>,
+          r.round === rep.half_after ? <div key={`h${r.round}`} className="rhalf" title={t('Halftime: sides swap')}><span>{t('Half')}</span></div> : null])}
       </div>
 
       <div className="tabs">
@@ -139,14 +152,14 @@ export default function Match({ state }) {
       </div>
 
       {tab === 'ins' && <>
-        <div className="grid g32">
+        {S.name && <div className="grid g32">
           <div>
             {(rep.insights || []).length ? rep.insights.map((i, k) => <Insight key={k} ins={i} lang={lang} />) : <div className="card muted">{t('Nothing flagged')}</div>}
             {rep.data_notes?.length > 0 && <div className="card" style={{ marginTop: 10 }}><h3>{t('Data notes')}</h3>{rep.data_notes.map((n, i) => <div key={i} className="muted" style={{ fontSize: '.82rem', marginBottom: 4 }}>• {noteT(lang, n)}</div>)}</div>}
           </div>
           <div className="card">
             <h3><Icon name="backup" color="var(--blue)" />{t('You vs lobby')}</h3>
-            <table className="tb"><thead><tr><th /><th>{S.name}</th><th>{t('Lobby')}</th><th>{t('vs usual')}</th></tr></thead>
+            <table className="tb"><thead><tr><th>{t('Metric')}</th><th>{S.name || t('You')}</th><th>{t('Lobby')}</th><th>{t('vs usual')}</th></tr></thead>
               <tbody>{cmp.map(([l, k, d, b]) => {
                 const v = S[k], lv = L[k]
                 const good = v == null || lv == null ? null : b === 'higher' ? v >= lv : v <= lv
@@ -166,7 +179,7 @@ export default function Match({ state }) {
               </div>
             )}
           </div>
-        </div>
+        </div>}
         {(rep.economy_timeline?.length > 0 || rep.scoreboard?.some((p) => p.unused_util_avg != null)) && (
           <LazyDetails open={sp.get('open') === 'economy'} style={{ marginTop: 14 }}
             summary={<><Icon name="two-coins" color="#ffd43b" style={{ marginRight: 8 }} />{t('Team Economy Curve, Bad Forces & Unused Utility on Death')}</>}>

@@ -317,6 +317,45 @@ def clutches(p: Prepared) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["round", "steamid", "side", "vs", "t", "won"])
 
 
+def team_scores(p: Prepared) -> dict:
+    """Score by team, not by side: teams swap sides at halftime, so summing T vs CT round wins is wrong.
+
+    Team "A" is the team that started on T. Returns {"A": wins, "B": wins, "team_of": {steamid: "A"|"B"},
+    "half_after": last round before the first side swap (None if no swap), "side_of_A": {round: side}}.
+    """
+    out = {"A": 0, "B": 0, "team_of": {}, "half_after": None, "side_of_A": {}}
+    if p.teams is None or p.teams.empty or p.rounds.empty:
+        return out
+    first = p.teams[p.teams["round"] == p.teams["round"].min()]
+    team_a = set(first.loc[first["side"] == "T", "steamid"])
+    side_a = {}
+    for rn, g in p.teams.groupby("round"):
+        s = g.loc[g["steamid"].isin(team_a), "side"]
+        if len(s):
+            side_a[int(rn)] = s.mode().iloc[0]
+        else:       # nobody of the starting T team is left: infer from the other team
+            s = g.loc[~g["steamid"].isin(team_a), "side"]
+            if len(s):
+                side_a[int(rn)] = {"T": "CT", "CT": "T"}.get(s.mode().iloc[0])
+    for rn, w in zip(p.rounds["round"], p.rounds["winner"]):
+        sa = side_a.get(int(rn))
+        if sa is None or w not in ("T", "CT"):
+            continue
+        out["A" if w == sa else "B"] += 1
+    prev = None
+    for rn in sorted(side_a):
+        if prev is not None and side_a[rn] != side_a[prev]:
+            out["half_after"] = prev
+            break
+        prev = rn
+    # a player belongs to the team they were on most often (A when on side_of_A that round)
+    tm = p.teams.copy()
+    tm["is_a"] = [side_a.get(int(r)) == s for r, s in zip(tm["round"], tm["side"])]
+    out["team_of"] = {sid: ("A" if g.mean() >= 0.5 else "B") for sid, g in tm.groupby("steamid")["is_a"]}
+    out["side_of_A"] = side_a
+    return out
+
+
 def player_stats(p: Prepared) -> pd.DataFrame:
     if p.teams is None or p.teams.empty:
         return pd.DataFrame()
@@ -325,6 +364,7 @@ def player_stats(p: Prepared) -> pd.DataFrame:
     cl = clutches(p)
     players = p.teams.groupby("steamid", sort=False)["name"].last()
     rounds_winner = dict(zip(p.rounds["round"], p.rounds["winner"]))
+    ts = team_scores(p)
 
     teams_by = {sid: g for sid, g in p.teams.groupby("steamid", sort=False)}
     ek_deaths = p.deaths[p.deaths["enemy_kill"]] if len(p.deaths) else p.deaths
@@ -396,6 +436,10 @@ def player_stats(p: Prepared) -> pd.DataFrame:
         early_side = early["round"].map(my_sides) if len(early) else pd.Series(dtype=object)
         enemy_deaths = deaths[deaths["enemy_kill"] & ~deaths["after_end"]] if len(deaths) else empty_df
         won_rounds = sum(1 for rn in played if rounds_winner.get(rn) == my_sides.get(rn))
+        my_tm = ts["team_of"].get(sid)
+        team_score = ts.get(my_tm) if my_tm else won_rounds
+        opp_score = ts.get("B" if my_tm == "A" else "A") if my_tm else sum(
+            1 for rn in played if rounds_winner.get(rn) in ("T", "CT") and rounds_winner.get(rn) != my_sides.get(rn))
         hs = int(kills["headshot"].fillna(False).astype(bool).sum()) if len(kills) else 0
         k_per_rnd = kills.groupby("round").size() if len(kills) else pd.Series(dtype=int)
         my_cl = cl_by.get(sid, empty_df)
@@ -427,7 +471,8 @@ def player_stats(p: Prepared) -> pd.DataFrame:
             "aces": int((k_per_rnd >= 5).sum()) if len(k_per_rnd) else 0,
             "clutches_attempted": len(my_cl),
             "clutches_won": int(my_cl["won"].sum()) if len(my_cl) else 0,
-            "match_result": "win" if won_rounds * 2 > n else "loss" if won_rounds * 2 < n else "draw",
+            "team_score": int(team_score), "opp_score": int(opp_score),
+            "match_result": "win" if team_score > opp_score else "loss" if team_score < opp_score else "draw",
         })
     return pd.DataFrame(rows).sort_values(["rating", "adr"], ascending=False).reset_index(drop=True) if rows else pd.DataFrame()
 
@@ -491,7 +536,47 @@ def _alive_before(p: Prepared) -> dict:
     return res
 
 
+def _nearest_mate_dist(p: Prepared, d: pd.DataFrame) -> dict:
+    """For each death (index of d): distance in game units to the closest living teammate at that moment
+    (replay frames, ~8 per second). None when the frames are missing or nobody on the team is alive."""
+    fr = p.data.get_frames() if hasattr(p.data, "get_frames") else None
+    if fr is None or fr.empty or d.empty:
+        return {}
+    fr = fr[fr["is_alive"].fillna(False).astype(bool)][["tick", "steamid", "X", "Y"]].dropna()
+    if fr.empty:
+        return {}
+    ticks = np.sort(fr["tick"].unique())
+    by_tick = {t: g for t, g in fr.groupby("tick", sort=False)}
+    team = p.teams.set_index(["round", "steamid"])["side"].to_dict() if len(p.teams) else {}
+    out = {}
+    for i, x in d.iterrows():
+        k = np.searchsorted(ticks, int(x["tick"]), side="right") - 1
+        if k < 0:
+            continue
+        g = by_tick.get(ticks[k])
+        if g is None or pd.isna(x.get("user_X")) or pd.isna(x.get("user_Y")):
+            continue
+        rn, me, side = int(x["round"]), x["user_steamid"], x["user_side"]
+        mates = g[(g["steamid"] != me) & (g["steamid"].map(lambda s_: team.get((rn, s_))) == side)]
+        if mates.empty:
+            continue
+        out[i] = float(np.hypot(mates["X"] - float(x["user_X"]), mates["Y"] - float(x["user_Y"])).min())
+    return out
+
+
 def death_context(p: Prepared) -> pd.DataFrame:
+    cached = getattr(p, "_death_context", None)
+    if cached is not None:
+        return cached
+    out = _death_context(p)
+    try:
+        p._death_context = out
+    except Exception:
+        pass
+    return out
+
+
+def _death_context(p: Prepared) -> pd.DataFrame:
     tr = p.data.tickrate
     alive = _alive_before(p)
     d = p.deaths[p.deaths["enemy_kill"] & ~p.deaths["after_end"]].copy()
@@ -515,6 +600,9 @@ def death_context(p: Prepared) -> pd.DataFrame:
     reloads_by = {s: g["tick"].to_numpy() for s, g in reloads.groupby("user_steamid", sort=False)} if len(reloads) and "user_steamid" in reloads else {}
     fires_by = {s: g["tick"].to_numpy() for s, g in fires.groupby("user_steamid", sort=False)} if len(fires) and "user_steamid" in fires else {}
     blinds_by = {s: g for s, g in blinds.groupby("user_steamid", sort=False)} if len(blinds) else {}
+
+    mate_dist = _nearest_mate_dist(p, d)
+    trade_range = p.cfg.get("trade_range_units", 1000.0)
 
     rows = []
     for _, x in d.iterrows():
@@ -559,7 +647,10 @@ def death_context(p: Prepared) -> pd.DataFrame:
         adv = None if x["team_alive"] is None else x["team_alive"] - x["enemy_alive"]
         if adv is not None and adv >= 1:
             tags.append("died_with_advantage")
-        if not x["traded"]:
+        # "nobody traded you" is only a mistake when someone could have: a living teammate close enough to
+        # swing on your killer. Dying alone far from the team is a positioning matter, not a missing trade.
+        md = mate_dist.get(x.name)
+        if not x["traded"] and md is not None and md <= trade_range:
             tags.append("untraded")
         if x["t"] <= p.cfg["early_death_s"]:
             tags.append("early")
@@ -576,6 +667,7 @@ def death_context(p: Prepared) -> pd.DataFrame:
             "killer_weapon": x["weapon"], "weapon": w, "headshot": bool(x["headshot"]) if pd.notna(x["headshot"]) else False,
             "distance": x["distance"], "team_alive": x["team_alive"], "enemy_alive": x["enemy_alive"], "adv": adv,
             "buy": buys.get((int(x["round"]), x["user_side"])), "traded": bool(x["traded"]), "tags": tags,
+            "mate_dist": None if md is None else round(float(md)),
         })
     return pd.DataFrame(rows)
 
