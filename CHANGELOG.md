@@ -21,6 +21,16 @@ Any version change re-parses demos and re-imports the history automatically on f
 - **FastAPI `lifespan` & Schema v5:** Migrated `@app.on_event("startup")` to FastAPI `@asynccontextmanager lifespan`, and bumped DuckDB `SCHEMA_VERSION` to `"5"` (`throw_x`/`throw_y` columns on `utility` + `clutches` table).
 - **UI Loading & Response Speed (`server.py`, `history.py`, `coach.py`, `overview.py`, `api.js`, `App.jsx`):** Added HTTP `GZipMiddleware`, DB-version-keyed single-flight backend response cache (sharing `ratings` across `/api/ratings` and `/api/coach`), slimmed `death_points`, frontend LRU + in-flight GET cache with `.peek()` zero-flash switching, `<LazyDetails>` deferred panel rendering, and lazy route/modal code splitting (`Matches`, `Match`, `Players`, `Settings`, `CommandPalette`, `FeatureGuide`, `MiniReplayModal`, `LineupAtlas`, `PlayerCardExport`).
 
+### Fixed
+- Match page no longer errors when you weren't in that match and another player has a blank name.
+- Overview no longer errors when filtering by a map you haven't played.
+- Broken files get a clear reason in the import list ("not a readable CS2 demo", "fewer than 3 rounds"), demos with under 3 played rounds are skipped, and a parser crash on one file no longer stops the rest of the import.
+- Esc closes the feature guide, AI coach drawer and mini replay. Grenades show Chinese names in the replay HUD; the cheat-sheet tab is translated.
+
+### Tests
+- CI runs the tests and the frontend build on every pull request.
+- The real-demo test follows the match length instead of assuming 20+ rounds.
+
 ## [1.7.0] - 2026-12-05
 
 ### Added
