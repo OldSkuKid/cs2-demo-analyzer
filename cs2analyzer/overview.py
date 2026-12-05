@@ -42,6 +42,8 @@ def player_overview(db: DB, steamid: str, maps: list[str] | None = None, last_n:
         hist = hist[hist["map"].isin(maps)]
     if last_n:
         hist = hist.tail(int(last_n))
+    if hist.empty:      # a map filter with no matches for this player
+        return {"steamid": steamid, "matches": 0, "maps": sorted(player_history(db, steamid)["map"].unique())}
     mids = list(hist["match_id"])
     w = _where(steamid, mids)
     deaths = db.q(f"SELECT * FROM deaths WHERE {w}")
