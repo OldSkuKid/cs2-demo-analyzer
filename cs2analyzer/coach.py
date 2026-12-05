@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .callouts import map_label, name as callout, weapon_label
+from .constants import INSIGHT_CONFIG
 from .history import DB, player_history
 from .ratings import player_ratings
 
@@ -296,10 +297,11 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
             d_r = me_deaths[(me_deaths["match_id"] == r.match_id) & (me_deaths["round"] == r.round)]
             if (r.match_id, int(r.round)) in pr_win_set and (d_r.empty or float(d_r["t"].iloc[0]) - float(r.t) > 12.0):
                 disciplined.append(r)
-        if (len(greeds) >= max(GREED_MIN_EVENTS, n_matches // 3) and my_kills >= GREED_MIN_KILLS
-                and my_rate >= lobby_rate * GREED_LOBBY_RATIO):
-            kinds = ak["after_kill"].value_counts()
-            k_n = lambda key: int(kinds.get(key, 0))
+        kinds = ak["after_kill"].value_counts()
+        k_n = lambda key: int(kinds.get(key, 0))
+        flagged = (len(greeds) >= max(GREED_MIN_EVENTS, n_matches // 3) and my_kills >= GREED_MIN_KILLS
+                   and my_rate >= lobby_rate * GREED_LOBBY_RATIO)
+        if flagged:
             total_wpa_cost = sum(x[2] for x in greeds)
             avg_cost = total_wpa_cost / len(greeds)
             rnds_lost = round((total_wpa_cost / 100.0) / n_matches, 2)
@@ -663,6 +665,14 @@ def evaluate_missions(db: DB, sid: str) -> list[dict]:
 CHEAT_MIN_ROUNDS = 15     # a role / duo hold needs this many rounds before it is advice
 CHEAT_MIN_FIGHTS = 12     # a spot needs this many kills + deaths before it is called strong or weak
 
+def _cheat_clips(df: pd.DataFrame, map_name: str, n: int = 3) -> list[dict]:
+    """Replay links for a cheat-sheet line: a few of the rounds behind it."""
+    if df is None or not len(df):
+        return []
+    rows = df.tail(n)
+    return [{"match_id": r.match_id, "map": map_name, "round": int(r.round), "t": round(float(r.t), 1)} for r in rows.itertuples(index=False)]
+
+
 def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) -> dict:
     from .habits import ROLE_LABELS, map_report
     from .synergy import synergy_report
@@ -675,7 +685,7 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
 
     h, mids = _match_list(db, sid, maps=[map_name], last_n=last_n)
     ids = _ids(mids)
-    deaths = db.q(f"""SELECT match_id, "round", t, side, place, traded, adv FROM deaths
+    deaths = db.q(f"""SELECT match_id, "round", t, side, place, traded, adv, mate_dist FROM deaths
                       WHERE steamid = ? AND match_id IN ({ids}) AND killer_steamid IS NOT NULL""", [sid])
     # where YOU stood when you got the kill (the kills table), the same source as the map report's strong spots.
     # (deaths.place of your victims is where THEY stood, which made one place look both strong and losing.)
@@ -702,9 +712,12 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
     for sd_row in mdata.get("sides", []):
         sd = sd_row["side"]
         for sp in [x for x in sd_row.get("strong_places", []) if int(x["k"]) + int(x["d"]) >= CHEAT_MIN_FIGHTS][:1]:
+            kd_txt = f"{sp['kd']:.2f}" if pd.notna(sp["kd"]) else "∞"
+            kc = kills[(kills["side"] == sd) & (kills["place"] == sp["place"])].sort_values(["match_id", "round"]) if len(kills) else kills
             keep_doing.append({
-                "en": f"{sd} {callout(map_name, sp['place'], 'en')}: you win your fights here, {int(sp['k'])} kills and {int(sp['d'])} deaths (K/D {sp['kd']:.2f}). Keep playing this spot.",
-                "zh": f"{sd} {callout(map_name, sp['place'], 'zh')}：你在這裡打得好，{int(sp['k'])} 殺 {int(sp['d'])} 死（K/D {sp['kd']:.2f}）。這個位置可以繼續打。",
+                "en": f"{sd} {callout(map_name, sp['place'], 'en')}: you win your fights here, {int(sp['k'])} kills and {int(sp['d'])} deaths (K/D {kd_txt}). Keep playing this spot.",
+                "zh": f"{sd} {callout(map_name, sp['place'], 'zh')}：你在這裡打得好，{int(sp['k'])} 殺 {int(sp['d'])} 死（K/D {kd_txt}）。這個位置可以繼續打。",
+                "clips": _cheat_clips(kc, map_name),
             })
 
     # Worst death spots & danger timing window
@@ -719,12 +732,28 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
         # can never be listed as both)
         bad = sp_m[(sp_m["d"] + sp_m["k"] >= CHEAT_MIN_FIGHTS) & (sp_m["d"] >= max(5, len(mids)))
                    & (sp_m["d"] >= 1.5 * sp_m["k"])].sort_values(["kd", "d"], ascending=[True, False])
+        trade_r = float(INSIGHT_CONFIG.get("trade_range_units", 500.0))
         for row in bad.head(2).itertuples(index=False):
+            dd = deaths[(deaths["side"] == row.side) & (deaths["place"] == row.place)]
+            md = pd.to_numeric(dd["mate_dist"], errors="coerce")
+            alone = int((md.isna() | (md > trade_r)).sum())
+            untraded = int((~dd["traded"].fillna(True).astype(bool)).sum())
+            q1, q3 = float(dd["t"].quantile(0.25)), float(dd["t"].quantile(0.75))
+            n = int(row.d)
+            mostly_alone = alone * 2 >= n
             if worst_stop_zh is None:
-                worst_stop_zh = f"{row.side} {callout(map_name, row.place, 'zh')}"
+                worst_stop_zh = f"{row.side} {callout(map_name, row.place, 'zh')} " + ("別一個人去" if mostly_alone else "先丟道具再打")
+            tip_zh = "大多是一個人，下次帶隊友一起或先丟道具。" if mostly_alone else "多數時候隊友在附近，問題比較像是架槍角度或時機，先丟道具再打。"
+            tip_en = ("Mostly alone: next time go with a teammate or use utility first." if mostly_alone
+                      else "Usually a teammate was close, so it is more the angle or timing: use utility before taking the fight.")
             stop_doing.append({
-                "en": f"{row.side} {callout(map_name, row.place, 'en')}: you lose your fights here, only {int(row.k)} kills for {int(row.d)} deaths. Most of those deaths come about {row.avg_t:.0f}s into the round. Use utility or go with a teammate before taking it.",
-                "zh": f"{row.side} {callout(map_name, row.place, 'zh')}：你在這裡吃虧，只有 {int(row.k)} 殺卻死了 {int(row.d)} 次，大多在開局後第 {row.avg_t:.0f} 秒左右。去之前先丟道具，或跟隊友一起。",
+                "en": (f"{row.side} {callout(map_name, row.place, 'en')}: you lose your fights here, {int(row.k)} kills for {n} deaths. "
+                       f"Of those {n} deaths: {alone} with no teammate within ~{trade_r * 0.0254:.0f} m, {untraded} not traded; "
+                       f"half of them between {q1:.0f}s and {q3:.0f}s into the round (median {row.avg_t:.0f}s). {tip_en}"),
+                "zh": (f"{row.side} {callout(map_name, row.place, 'zh')}：你在這裡吃虧，{int(row.k)} 殺 {n} 死。"
+                       f"這 {n} 次死亡：{alone} 次身邊約 {trade_r * 0.0254:.0f} 公尺內沒有隊友，{untraded} 次沒人換回；"
+                       f"一半發生在開局後第 {q1:.0f}–{q3:.0f} 秒（中位數 {row.avg_t:.0f} 秒）。{tip_zh}"),
+                "clips": _cheat_clips(dd.sort_values(["match_id", "round"]), map_name),
             })
 
     # Best utility + Duo hold
@@ -757,7 +786,7 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
         mantra_en = f"{mantra_en.split('(')[0].strip()}. {stop_doing[0]['en'].split('(')[0].strip()}."
     mantra_zh = (f"本圖口訣：{keep_doing[0]['zh'].split('：')[0]}為主軸" if keep_doing else f"{map_label(map_name, 'zh')} 以穩住節奏為主")
     if worst_stop_zh:
-        mantra_zh += f"；{worst_stop_zh} 別一個人去。"
+        mantra_zh += f"；{worst_stop_zh}。"
     else:
         mantra_zh += "。"
 

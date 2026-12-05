@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
-import { Badge, mapName, Spinner } from './ui'
+import { Badge, fmt, mapName, Spinner } from './ui'
 
 export default function CheatSheetPanel({ sid, maps, initialMap, last, tick }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
@@ -70,13 +71,13 @@ export default function CheatSheetPanel({ sid, maps, initialMap, last, tick }) {
             <div className="card" style={{ borderTop: '3px solid var(--good)' }}>
               <h3><Icon name="trophy-cup" color="var(--good)" />{t('Keep Doing')}</h3>
               {!(cs.keep_doing || []).length ? <div className="muted">{t('Nothing flagged')}</div> : cs.keep_doing.map((x, i) => (
-                <div key={i} className="ins" style={{ marginBottom: 8 }}>{zh ? x.zh : x.en}</div>
+                <div key={i} className="ins" style={{ marginBottom: 8, display: 'block' }}><div>{zh ? x.zh : x.en}</div><Clips clips={x.clips} /></div>
               ))}
             </div>
             <div className="card" style={{ borderTop: '3px solid var(--bad)' }}>
               <h3><Icon name="dead-head" color="var(--bad)" />{t('Stop Doing')}</h3>
               {!(cs.stop_doing || []).length ? <div className="muted">{t('Nothing flagged')}</div> : cs.stop_doing.map((x, i) => (
-                <div key={i} className="ins" style={{ marginBottom: 8 }}>{zh ? x.zh : x.en}</div>
+                <div key={i} className="ins" style={{ marginBottom: 8, display: 'block' }}><div>{zh ? x.zh : x.en}</div><Clips clips={x.clips} /></div>
               ))}
             </div>
             <div className="card" style={{ borderTop: '3px solid var(--blue)' }}>
@@ -88,6 +89,23 @@ export default function CheatSheetPanel({ sid, maps, initialMap, last, tick }) {
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+// replay links for the rounds behind a line, so every number can be checked
+function Clips({ clips }) {
+  const t = useT()
+  if (!clips?.length) return null
+  return (
+    <div className="row wrap" style={{ gap: 8, marginTop: 6, fontSize: '.76rem' }}>
+      <span className="muted">{t('See rounds')}:</span>
+      {clips.map((cl, i) => (
+        <Link key={i} to={`/match/${cl.match_id}?round=${cl.round}${cl.t != null ? `&t=${cl.t}` : ''}`}
+          style={{ color: 'var(--accent2)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+          R{cl.round} {cl.t != null ? `${fmt(cl.t, 0)}s` : ''} →
+        </Link>
+      ))}
     </div>
   )
 }
