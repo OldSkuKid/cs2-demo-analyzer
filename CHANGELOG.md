@@ -4,6 +4,26 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.7.0] - 2026-12-05
+
+### Added
+- **Multi-System CS2 Ratings Engine (`ratings.py` + `評分與經濟` → `多維評分雷達`):**
+  - **HLTV 3.0-style Rating & 6 Sub-Ratings:** Eco-adjusted kill weighting (punishing anti-eco kills, rewarding hard rifle/force/eco kills), ADR damage, survival, KAST, multi-kill burst index, and Round Swing (`WPA`), alongside **Trade Denials** (`2K+` within 5 s) and per-match HLTV 3.0 / Leetify / RWS hero chips.
+  - **Leetify-style `+/-` Rating & 5-Pillar Radar Chart:** Compares `You` vs `Lobby` across Aim (with weapon-role-aware AWPer weighting), Positioning, Utility, Opening, and Clutch & Impact.
+  - **RWS (Win-Round Impact):** Credits kills and bomb plants strictly inside rounds your team won.
+  - **Auto Playstyle DNA:** Classifies your playstyle (`AWP Specialist`, `Explosive Entry`, `Clutch Closer`, `Tactical Support`, `Disciplined Anchor`, or `All-Round Playmaker`).
+- **Personalized Non-Formulaic Coach (`coach.py` + `個人教練` Hub):**
+  - **Win vs. Loss Fingerprint:** Intra-player comparison separating what makes *your* winning games succeed from what makes *your* losing games collapse.
+  - **Multi-Variable Root-Cause Mining:** Detects over-peeking after a kill (`greed_repeek`), man-advantage throws, early dry deaths by `map × side × place`, close-vs-long crouch-spray split (preserving close-range strengths), spot-specific pre-aim blindspots, and moving-shot leaks — ranked by estimated **rounds lost per match**.
+  - **Smart Film Room:** Side-by-side 2D Replay links pairing mistake clips with your own winning "Gold Standard" contrast clips.
+  - **Mental, Fatigue & Tilt Monitor:** Session game-order fatigue curve (`Game 1`–`Game 4+` tracking Rating, TTD, and moving shots) plus post-loss-streak / post-early-death tilt detection.
+  - **Closed-Loop Active Mission Tracker + Adaptive 10-Min Warmup:** Lock any leak to track pass/fail dots across upcoming matches until ready to graduate, paired with a dynamic 10-minute warmup routine and persistent DuckDB `missions` storage.
+  - **Pre-Queue Map Cheat Sheet:** 10-second per-map action card (`Keep Doing`, `Stop Doing`, `Utility & Duo Partner`, and 1-sentence mantra).
+  - **AI Coach Dossier & Optional Chat Drawer:** 1-click Copy Coach Dossier Prompt with exact round/timestamp evidence for external AI, plus optional local Ollama (`100%` offline) or OpenAI-compatible chat integration in Settings.
+
+### Changed
+- **Calm Progressive-Disclosure UX & Global `Ctrl+K` Quick Finder (`CommandPalette`):** Reorganized the crowded 11-tab overview into 5 focused primary pillars (`Coach`, `Ratings & Economy`, `Mechanics`, `Maps & Tactics`, `Team & Matchups`) with contextual sub-pills, accordion disclosures, and an instant bilingual `Ctrl+K` search palette jumping to any metric, map cheat sheet, player, or match.
+
 ## [1.6.0] - 2026-12-05
 
 ### Added

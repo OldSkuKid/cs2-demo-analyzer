@@ -101,6 +101,9 @@ export default function Match({ state }) {
           <span className="chip t">T {rep.round_wins?.T}</span><span className="chip ct">CT {rep.round_wins?.CT}</span>
           {res && <span className="chip" style={{ color: res === 'win' ? 'var(--good)' : res === 'loss' ? 'var(--bad)' : 'var(--mid)' }}>{t(res === 'win' ? 'Win' : res === 'loss' ? 'Loss' : 'Draw')}</span>}
           {S.name && <span className="chip">{S.name} · {S.kills}/{S.deaths}/{S.assists}</span>}
+          {S.rating_3 != null && <span className="chip">HLTV 3.0: {fmt(S.rating_3, 2)}</span>}
+          {S.leetify != null && <span className="chip">Leetify: <span className={S.leetify >= 0 ? 'good' : 'bad'}>{S.leetify >= 0 ? '+' : ''}{fmt(S.leetify, 2)}</span></span>}
+          {S.rws != null && <span className="chip">RWS: {fmt(S.rws, 1)}</span>}
           {R.rating && <span className="chip">{t('Lobby rank')} #{R.rating}/10</span>}
         </div>
         {S.rating != null && <div className="right"><div className="muted" style={{ fontSize: '.78rem', fontWeight: 700 }}>RATING</div><Badge r={S.rating} /></div>}

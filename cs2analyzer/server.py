@@ -62,6 +62,10 @@ def settings():
     s.setdefault("my_name", "")
     s.setdefault("my_steamid", "")
     s.setdefault("lang", "zh")
+    s.setdefault("ai_provider", "off")
+    s.setdefault("ai_base_url", "http://127.0.0.1:11434")
+    s.setdefault("ai_model", "qwen2.5:7b")
+    s.setdefault("ai_api_key", "")
     return s
 
 
@@ -92,11 +96,19 @@ class SettingsIn(BaseModel):
     my_name: str | None = None
     my_steamid: str | None = None
     lang: str | None = None
+    ai_provider: str | None = None
+    ai_base_url: str | None = None
+    ai_model: str | None = None
+    ai_api_key: str | None = None
+    clear_ai_key: bool = False
 
 
 @app.get("/api/state")
 def state():
     s = settings()
+    pub = dict(s)
+    has_key = bool((pub.pop("ai_api_key", "") or "").strip())
+    pub["ai_has_key"] = has_key
     me = (s.get("my_steamid") or "").strip() or history.find_steamid(db, s["my_name"])
     me_name = None
     if me:
@@ -105,13 +117,18 @@ def state():
         if len(r) and pd.notna(r["name"][0]):
             me_name = str(r["name"][0])
     n = int(db.q("SELECT COUNT(*) n FROM matches")["n"][0])
-    return J({"version": __version__, "settings": s, "me": me, "me_name": me_name, "matches": n,
+    return J({"version": __version__, "settings": pub, "me": me, "me_name": me_name, "matches": n,
               "import": importer.status(), "assets": maps.asset_status()})
 
 
 @app.post("/api/settings")
 def set_settings(body: SettingsIn):
-    save_settings(**{k: v for k, v in body.model_dump().items() if v is not None})
+    upd = {k: v for k, v in body.model_dump(exclude={"clear_ai_key"}).items() if v is not None}
+    if "ai_api_key" in upd and upd["ai_api_key"] == "" and not body.clear_ai_key:
+        upd.pop("ai_api_key")
+    if body.clear_ai_key:
+        upd["ai_api_key"] = ""
+    save_settings(**upd)
     if body.demo_dir:
         importer.start(body.demo_dir)
     return state()
@@ -185,6 +202,84 @@ def synergy_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last
 def economy_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
     from . import economy
     return J(economy.economy_report(db, steamid, _ms(maps_), last))
+
+
+@app.get("/api/ratings/{steamid}")
+def ratings_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
+    from . import ratings
+    return J(ratings.player_ratings(db, steamid, _ms(maps_), last))
+
+
+@app.get("/api/coach/{steamid}")
+def coach_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
+    from . import coach
+    return J(coach.coach_hub(db, steamid, _ms(maps_), last))
+
+
+@app.get("/api/coach/{steamid}/map/{map_name}")
+def cheat_sheet_ep(steamid: str, map_name: str, last: int | None = None):
+    from . import coach
+    return J(coach.map_cheat_sheet(db, steamid, map_name, last))
+
+
+@app.get("/api/coach/{steamid}/dossier")
+def dossier_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None, lang: str = "zh"):
+    from . import coach
+    return J({"markdown": coach.build_dossier_markdown(db, steamid, _ms(maps_), last, lang)})
+
+
+class AskCoachIn(BaseModel):
+    question: str
+    maps: str | None = None
+    last: int | None = None
+    lang: str | None = None
+
+
+@app.post("/api/coach/{steamid}/ask")
+def ask_coach_ep(steamid: str, body: AskCoachIn):
+    from . import coach
+    s = settings()
+    lang = body.lang or s.get("lang", "zh")
+    dossier = coach.build_dossier_markdown(db, steamid, _ms(body.maps), body.last, lang)
+    try:
+        answer = coach.ask_ai_coach(dossier, body.question, s, lang)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
+    return J({"answer": answer, "dossier": dossier})
+
+
+class MissionIn(BaseModel):
+    metric_key: str
+    title: str
+    title_zh: str
+    baseline_val: float
+    target_val: float
+    direction: str = "lower"
+    unit: str = "%"
+    target_matches: int = 5
+
+
+class MissionPatch(BaseModel):
+    status: str
+
+
+@app.post("/api/missions/{steamid}")
+def create_mission_ep(steamid: str, body: MissionIn):
+    from . import coach
+    mid = history.create_mission(db, steamid, body.metric_key, body.title, body.title_zh,
+                                 body.baseline_val, body.target_val, body.direction, body.unit, body.target_matches)
+    return J({"id": mid, "missions": coach.evaluate_missions(db, steamid)})
+
+
+@app.patch("/api/missions/{mission_id}")
+def patch_mission_ep(mission_id: str, body: MissionPatch):
+    try:
+        history.update_mission_status(db, mission_id, body.status)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return J({"ok": True})
 
 
 @app.get("/api/history/{steamid}")

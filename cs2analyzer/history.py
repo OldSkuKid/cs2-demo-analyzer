@@ -114,6 +114,9 @@ def _schema() -> str:
         delta_pct DOUBLE, buy_killer VARCHAR, buy_victim VARCHAR);
     CREATE TABLE IF NOT EXISTS meta (k VARCHAR PRIMARY KEY, v VARCHAR);
     CREATE TABLE IF NOT EXISTS tracked (steamid VARCHAR PRIMARY KEY, label VARCHAR, note VARCHAR, added_at TIMESTAMP);
+    CREATE TABLE IF NOT EXISTS missions (id VARCHAR PRIMARY KEY, steamid VARCHAR, metric_key VARCHAR,
+        title VARCHAR, title_zh VARCHAR, baseline_val DOUBLE, target_val DOUBLE, direction VARCHAR,
+        unit VARCHAR, target_matches INTEGER, status VARCHAR, created_at TIMESTAMP);
     """
 
 
@@ -400,3 +403,33 @@ def baseline(db: DB, steamid: str, exclude_match: str | None = None, last_n: int
     cols = ["rating", "adr", "kast", "hs_pct", "kd", "avg_death_time", "first_engagement_avg_time", "utility_timing_score",
             "opening_win_pct", "first_death_pct"]
     return {"matches": len(df), **{c: (round(float(df[c].mean()), 2) if df[c].notna().any() else None) for c in cols}}
+
+
+def list_missions(db: DB, steamid: str) -> list[dict]:
+    df = db.q("""SELECT * FROM missions WHERE steamid = ? AND status IN ('active', 'graduated')
+                 ORDER BY (status = 'active') DESC, created_at DESC""", [steamid])
+    if df.empty:
+        return []
+    df = df.copy()
+    df["created_at"] = df["created_at"].astype(str)
+    return df.to_dict("records")
+
+
+def create_mission(db: DB, steamid: str, metric_key: str, title: str, title_zh: str,
+                   baseline_val: float, target_val: float, direction: str = "lower",
+                   unit: str = "%", target_matches: int = 5) -> str:
+    mid = f"{steamid}_{metric_key}_{datetime.now().strftime('%Y%m%d%H%M%S%f')}"
+    with _LOCK:
+        # Keep 1 primary active mission cleanly (archive older active missions for same player)
+        db.x("UPDATE missions SET status = 'dismissed' WHERE steamid = ? AND status = 'active'", [steamid])
+        db.x("""INSERT INTO missions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)""",
+             [mid, steamid, metric_key, title, title_zh, float(baseline_val), float(target_val),
+              direction, unit, int(target_matches), datetime.now().isoformat(timespec="seconds")])
+    return mid
+
+
+def update_mission_status(db: DB, mission_id: str, status: str) -> None:
+    if status not in ("active", "graduated", "dismissed"):
+        raise ValueError(f"invalid mission status: {status}")
+    with _LOCK:
+        db.x("UPDATE missions SET status = ? WHERE id = ?", [status, mission_id])

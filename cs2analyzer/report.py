@@ -92,18 +92,26 @@ def build_base_report(p, stats: pd.DataFrame | None = None, aim_cache=None, ut_d
     """Build a player-agnostic cached report for instant first open of any match."""
     from .aim import all_players_summary
     from .economy import player_match_wpa, round_impacts
+    from .ratings import match_ratings
     from .utility import match_utility_summary
 
     stats = player_stats(p) if stats is None else stats
     impacts_df = round_impacts(p) if impacts_df is None else impacts_df
     wpa = player_match_wpa(impacts_df, p.teams)
+    try:
+        m_rat = match_ratings(p, stats, impacts_df=impacts_df, ut_df=ut_df)
+    except Exception:
+        m_rat = {}
     timelines = build_timelines(p, focus=None)
     fc = [tl["first_contact"]["t"] for tl in timelines if tl["first_contact"]]
     fc_avg = round(float(np.mean(fc)), 1) if fc else None
 
     scoreboard = stats.to_dict("records") if not stats.empty else []
     for row in scoreboard:
-        row["wpa"] = wpa.get(row["steamid"], 0.0)
+        sid = row["steamid"]
+        row["wpa"] = wpa.get(sid, 0.0)
+        if sid in m_rat:
+            row.update(m_rat[sid])
 
     insights_by_sid = {}
     if not stats.empty:

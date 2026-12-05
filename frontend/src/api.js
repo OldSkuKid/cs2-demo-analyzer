@@ -8,6 +8,11 @@ const post = async (url, body) => {
   if (!r.ok) throw new Error(await r.text())
   return r.json()
 }
+const patch = async (url, body) => {
+  const r = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
+  if (!r.ok) throw new Error(await r.text())
+  return r.json()
+}
 export const api = {
   state: () => get('/api/state'),
   settings: (b) => post('/api/settings', b),
@@ -31,3 +36,10 @@ api.calloutMaps = () => get('/api/callouts')
 api.utility = (sid, maps, last) => get(`/api/utility/${sid}?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}) })}`)
 api.synergy = (sid, maps, last) => get(`/api/synergy/${sid}?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}) })}`)
 api.economy = (sid, maps, last) => get(`/api/economy/${sid}?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}) })}`)
+api.ratings = (sid, maps, last) => get(`/api/ratings/${sid}?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}) })}`)
+api.coach = (sid, maps, last) => get(`/api/coach/${sid}?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}) })}`)
+api.cheatSheet = (sid, map, last) => get(`/api/coach/${sid}/map/${encodeURIComponent(map)}?${new URLSearchParams({ ...(last ? { last } : {}) })}`)
+api.dossier = (sid, maps, last, lang) => get(`/api/coach/${sid}/dossier?${new URLSearchParams({ ...(maps ? { maps } : {}), ...(last ? { last } : {}), ...(lang ? { lang } : {}) })}`)
+api.askCoach = (sid, body) => post(`/api/coach/${sid}/ask`, body)
+api.createMission = (sid, body) => post(`/api/missions/${sid}`, body)
+api.updateMission = (id, status) => patch(`/api/missions/${id}`, { status })
