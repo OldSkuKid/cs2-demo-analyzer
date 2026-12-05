@@ -28,6 +28,17 @@ SOURCE_PATTERNS = [
 ]
 
 
+def map_unique(series, fn):
+    """series.map(fn), calling fn once per distinct value (tick tables repeat the same few values millions of times)."""
+    import numpy as np
+    import pandas as pd
+    codes, uniques = pd.factorize(series, use_na_sentinel=True)
+    vals = np.empty(len(uniques) + 1, dtype=object)
+    vals[:-1] = [fn(u) for u in uniques]
+    vals[-1] = fn(None)
+    return pd.Series(vals[codes], index=series.index, dtype=object)
+
+
 def norm_steamid(v):
     if v is None:
         return None
@@ -89,11 +100,11 @@ def normalize_event_df(df: pd.DataFrame) -> pd.DataFrame:
     df = df[pd.to_numeric(df["tick"], errors="coerce").notna()]
     df["tick"] = pd.to_numeric(df["tick"]).astype("int64")
     for col in [c for c in df.columns if c.endswith("_steamid")]:
-        df[col] = df[col].map(norm_steamid).astype(object)
+        df[col] = map_unique(df[col], norm_steamid)
     for col in [c for c in df.columns if c.endswith("_team_num")]:
         df[col.replace("_team_num", "_side")] = df[col].map(norm_team)
     for col in [c for c in df.columns if c.endswith("_name") and not c.endswith("place_name")]:
-        df[col] = df[col].map(clean_name).astype(object)
+        df[col] = map_unique(df[col], clean_name)
     if "weapon" in df.columns:
         df["weapon_raw"] = df["weapon"]
         df["weapon"] = df["weapon"].map(norm_weapon)

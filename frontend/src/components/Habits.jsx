@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
 import Place from './Place'
 import MapCanvas from './MapCanvas'
 import SortTable from './SortTable'
-import { Badge, Bar, fmt, mapName, sideChip, Spinner } from './ui'
+import { Badge, Bar, fmt, mapName, sideChip, Spinner, weaponName } from './ui'
 
 const pctf = (v) => (v == null ? '–' : `${fmt(v)}%`)
 const UT = { smoke: ['smoke-bomb', '#ced4da'], flash: ['flash-grenade', '#f2b705'], he: ['grenade', '#94d82d'], molotov: ['molotov', '#e8590c'] }
@@ -74,39 +75,92 @@ export function MapsPanel({ h }) {
 }
 
 // ------------------------------------------------------------------ engagement habits
+function Versus({ me, lobby, n }) {
+  const t = useT()
+  // your win % next to the lobby's, on the same scale
+  const d = me != null && lobby != null ? me - lobby : null
+  const col = d == null ? 'var(--muted)' : d >= 5 ? 'var(--good)' : d <= -5 ? 'var(--bad)' : 'var(--mid)'
+  return (
+    <div className="vs">
+      <div className="vsrow"><span className="vsl">{t('You')}</span><div className="bar"><div style={{ width: `${me || 0}%`, background: col }} /></div><b style={{ color: col }}>{pctf(me)}</b></div>
+      <div className="vsrow muted"><span className="vsl">{t('Lobby')}</span><div className="bar"><div style={{ width: `${lobby || 0}%`, background: '#5b6577' }} /></div><span>{pctf(lobby)}</span></div>
+      {n != null && <div className="vsn muted">{n}</div>}
+    </div>
+  )
+}
+
+function FightGroup({ title, icon, note, rows }) {
+  const t = useT(), lang = useLang(), zh = lang === 'zh'
+  if (!rows?.length) return null
+  return (
+    <div className="card">
+      <h3><Icon name={icon} color="var(--accent)" />{title}</h3>
+      <div className="muted cardnote">{note}</div>
+      {rows.map((r) => (
+        <div key={r.key} className="fg">
+          <div className="fgh"><b>{zh ? r.label_zh : r.label}</b>
+            <span className="muted">{t('fights_n', { n: r.fights, w: r.won, l: r.lost })}</span></div>
+          <Versus me={r.win_pct} lobby={r.lobby_win_pct} />
+          {r.won + r.lost < 10 && <div className="muted fgx">{t('few_fights')}</div>}
+          {r.first_hit_pct != null && <div className="muted fgx">{t('first_bullet_line', { a: fmt(r.first_hit_pct, 0), b: fmt(r.lobby_first_hit_pct, 0) })}</div>}
+        </div>))}
+    </div>
+  )
+}
+
 export function EngagePanel({ h }) {
-  const t = useT(), lang = useLang()
+  const t = useT(), lang = useLang(), zh = lang === 'zh'
   if (!h) return <Spinner />
   const e = h.engagements || {}
   const o = e.opening || {}
+  if (!e.fights) return <div className="card muted">{t('Not enough shooting data yet')}</div>
   return (
     <div>
-      <div className="stats">
-        <div className="stat"><div className="l">{t('Fights won')}</div><div className="v">{pctf(e.fight_win_pct)}</div></div>
-        <div className="stat"><div className="l">{t('Typical fight distance')}</div><div className="v">{fmt(e.avg_fight_dist, 0)}</div><div className="d muted">{t('game units')}</div></div>
-        <div className="stat"><div className="l">{t('Takes the opening duel')}</div><div className="v">{pctf(o.involved_pct)}</div><div className="d muted">{o.won}-{o.lost} · {pctf(o.win_pct)}</div></div>
-        <div className="stat"><div className="l">{t('Round win after opening kill')}</div><div className="v good">{pctf(o.round_win_after_k)}</div><div className="d muted">{t('after opening death')} {pctf(o.round_win_after_d)}</div></div>
-        <div className="stat"><div className="l">{t('First contact of the round')}</div><div className="v">{pctf(e.first_contact_pct)}</div><div className="d muted">{t('of rounds')}</div></div>
-        <div className="stat"><div className="l">{t('Killed by AWP')}</div><div className="v">{pctf(e.awp_death_pct)}</div></div>
+      {e.headline && <div className={`card headline ${e.headline.good ? 'g' : 'b'}`}>
+        <div className="hl">{zh ? e.headline.zh : e.headline.en}</div>
+        <div className="muted cardnote" style={{ marginTop: 8 }}>{t('fight_def')}</div>
+      </div>}
+
+      <div className="stats" style={{ marginTop: 14 }}>
+        <div className="stat"><div className="l">{t('Fights you win')}</div><div className="v">{pctf(e.win_pct)}</div>
+          <div className="d muted">{t('lobby_x', { x: pctf(e.lobby_win_pct) })} · {t('won_lost', { w: e.won, l: e.lost })}</div></div>
+        <div className="stat"><div className="l">{t('Typical fight distance')}</div><div className="v">{fmt(e.dist_m, 0)} {t('m')}</div>
+          <div className="d muted">{t('lobby_x', { x: `${fmt(e.lobby_dist_m, 0)} ${t('m')}` })}</div></div>
+        <div className="stat"><div className="l">{t('Opening duels')}</div><div className="v">{o.won ?? 0}-{o.lost ?? 0}</div>
+          <div className="d muted">{t('opening_line', { p: pctf(o.involved_pct), l: pctf(o.lobby_involved_pct) })}</div></div>
+        <div className="stat"><div className="l">{t('Fights per match')}</div><div className="v">{fmt(e.fights_per_match, 0)}</div>
+          <div className="d muted">{t('undecided_line', { n: e.undecided })}</div></div>
       </div>
-      <div className="grid g2">
-        <div className="card"><h3><Icon name="target-arrows" color="var(--accent)" />{t('Fights by distance')}</h3>
-          <SortTable rows={e.distance || []} rowKey={(r) => r.band}
-            columns={[{ key: 'band', label: t('Distance'), num: false, sortable: false, render: (r) => (lang === 'zh' ? r.label_zh : r.band) },
-              { key: 'fights', label: t('Fights'), render: (r) => `${r.fights} (${Math.round(r.share * 100)}%)` }, { key: 'won', label: t('Won') }, { key: 'lost', label: t('Lost') },
-              { key: 'win_pct', label: t('Win %'), render: (r) => pctf(r.win_pct), cls: (r) => (r.win_pct >= 55 ? 'good' : r.win_pct <= 45 ? 'bad' : '') },
-              { key: 'first_hit_pct', label: t('1st bullet hit'), render: (r) => pctf(r.first_hit_pct) }]} />
-          <h3 style={{ marginTop: 16 }}><Icon name="rifle" color="var(--blue)" />{t('Fights by weapon')}</h3>
-          <SortTable rows={e.by_weapon || []} rowKey={(r) => r.wclass} defaultSort="fights"
-            columns={[{ key: 'wclass', label: t('Weapon'), num: false, render: (r) => t(r.wclass) }, { key: 'fights', label: t('Fights') },
-              { key: 'win_pct', label: t('Win %'), render: (r) => pctf(r.win_pct) }, { key: 'avg_dist', label: t('Typical distance') }]} />
+
+      {e.takeaways?.length > 0 && <div className="card" style={{ marginBottom: 14 }}>
+        <h3><Icon name="target-arrows" color="var(--accent)" />{t('What stands out')}</h3>
+        {e.takeaways.map((k, i) => (
+          <div key={i} className="ins" style={{ borderLeft: `3px solid ${k.good ? 'var(--good)' : k.relative ? 'var(--mid)' : 'var(--bad)'}` }}>
+            <div style={{ flex: 1 }}>
+              <div>{zh ? k.zh : k.en}</div>
+              {k.examples?.length > 0 && <div className="ex" style={{ marginTop: 6 }}>{t('Lost fights to rewatch')}: {k.examples.map((x, j) => <span key={j}>{j ? ', ' : ''}<Link to={`/match/${x.match_id}?round=${x.round}`}>{mapName(x.map)} R{x.round}{x.t != null ? ` ${fmt(x.t, 0)}s` : ''}</Link></span>)}</div>}
+            </div>
+          </div>))}
+      </div>}
+
+      <div className="grid g3">
+        <FightGroup title={t('By distance')} icon="target-arrows" note={t('dist_note')} rows={e.distance} />
+        <FightGroup title={t('By weapon')} icon="rifle" note={t('weapon_note')} rows={e.weapon} />
+        <FightGroup title={t('By round time')} icon="stopwatch" note={t('timing_note')} rows={e.timing} />
+      </div>
+
+      <div className="grid g2" style={{ marginTop: 14 }}>
+        <div className="card"><h3><Icon name="sword-clash" color="var(--accent)" />{t('The first kill of the round')}</h3>
+          <div className="muted cardnote">{t('opening_note')}</div>
+          <div className="row" style={{ gap: 24, marginTop: 10, flexWrap: 'wrap' }}>
+            <div><div className="muted" style={{ fontSize: '.8rem' }}>{t('You get the first kill')}</div><div className="big good">{pctf(o.round_win_after_k)}</div><div className="muted" style={{ fontSize: '.78rem' }}>{t('rounds won', { n: o.won ?? 0 })}</div></div>
+            <div><div className="muted" style={{ fontSize: '.8rem' }}>{t('You die first')}</div><div className="big bad">{pctf(o.round_win_after_d)}</div><div className="muted" style={{ fontSize: '.78rem' }}>{t('rounds won', { n: o.lost ?? 0 })}</div></div>
+          </div>
+          <div className="muted fgx" style={{ marginTop: 10 }}>{t('opening_win_line', { a: pctf(o.win_pct), b: pctf(o.lobby_win_pct) })}</div>
         </div>
-        <div className="card"><h3><Icon name="stopwatch" color="var(--accent)" />{t('When fights happen')}</h3>
-          <SortTable rows={e.fight_timing || []} rowKey={(r) => r.phase}
-            columns={[{ key: 'phase', label: t('Round time'), num: false }, { key: 'fights', label: t('Fights') },
-              { key: 'win_pct', label: t('Win %'), render: (r) => pctf(r.win_pct), cls: (r) => (r.win_pct >= 55 ? 'good' : r.win_pct <= 45 ? 'bad' : '') }]} />
-          <h3 style={{ marginTop: 16 }}><Icon name="death-skull" color="var(--bad)" />{t('What kills them')}</h3>
-          {(e.killed_by || []).map((k) => <div key={k.weapon} style={{ marginBottom: 8 }}><div className="row between" style={{ fontSize: '.85rem', marginBottom: 3 }}><span>{k.weapon}</span><span className="muted">{k.deaths} · {Math.round(k.share * 100)}%</span></div><Bar value={k.share} color="#ff6b6b" /></div>)}
+        <div className="card"><h3><Icon name="death-skull" color="var(--bad)" />{t('What kills you')}</h3>
+          <div className="muted cardnote">{t('killed_by_note', { a: pctf(e.awp_death_pct) })}</div>
+          {(e.killed_by || []).map((k) => <div key={k.weapon} style={{ marginBottom: 8 }}><div className="row between" style={{ fontSize: '.85rem', marginBottom: 3 }}><span>{weaponName(k.weapon)}</span><span className="muted">{k.deaths} · {Math.round(k.share * 100)}%</span></div><Bar value={k.share} color="#ff6b6b" /></div>)}
         </div>
       </div>
     </div>
@@ -219,9 +273,14 @@ export function PlaybookPanel({ sid, maps, last, tick }) {
               <h3><Icon name="smoke-bomb" color="#ced4da" />{t('Utility habits')}</h3>
               <SortTable rows={pb.utility} rowKey={(r) => `${r.type}${r.x}${r.y}`} defaultSort="count" maxHeight={420}
                 columns={[{ key: 'type', label: t('Type'), num: false, render: (r) => <Icon name={UT[r.type]?.[0]} size={18} color={UT[r.type]?.[1]} title={r.type} /> },
-                  { key: 'place', label: t('Lands at'), num: false, render: (u) => <Place map={map} place={u.place} /> }, { key: 'throw_place', label: t('Thrown from'), num: false, render: (u) => <Place map={map} place={u.throw_place} /> },
+                  { key: 'place', label: t('Lands at'), num: false, render: (u) => <Place map={map} place={u.place} legend={t('util_marks_legend')} marks={(u.points || []).map((q) => ({ x: q.x, y: q.y, color: UT[u.type]?.[1] || '#fff', r: 3.4 }))} /> }, { key: 'throw_place', label: t('Thrown from'), num: false, render: (u) => <Place map={map} place={u.throw_place} /> },
                   { key: 'avg_t', label: t('Time'), render: (r) => `${fmt(r.avg_t)}s` }, { key: 'count', label: t('Times') },
-                  { key: 'spread', label: t('Lineup'), title: t('Average distance from the usual landing spot'), render: (r) => (r.count < 2 ? '–' : r.consistent ? <span className="good">{t('Same spot')}</span> : `±${r.spread}`) }]} />
+                  { key: 'spread', label: t('Lineup'), title: t('lineup_note'), render: (r) => {
+                    if (r.count < 2) return <span className="muted">{t('Once only')}</span>
+                    const m = Math.round(r.spread * 0.0254)
+                    return r.consistent ? <span className="good" data-tip={t('lineup_note')}>{t('Same spot every time')}</span> : r.spread < 200 ? <span data-tip={t('lineup_note')}>{t('Roughly the same', { m })}</span> : <span className="bad" data-tip={t('lineup_note')}>{t('Scattered', { m })}</span>
+                  } }]} />
+              <div className="muted cardnote" style={{ marginTop: 8 }}>{t('lineup_note')}</div>
             </div>
           </div>
         </div>

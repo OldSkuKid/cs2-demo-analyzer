@@ -151,8 +151,120 @@ def _map_verdict(e) -> list[dict]:
 
 
 # ------------------------------------------------------------------ engagement habits
+# A "fight" is one burst of shots at an enemy. It is won when you kill, lost when you die, otherwise undecided.
+# Everything is compared with the other players in the same matches ("lobby"), so the numbers mean something.
+UNIT_M = 0.0254                       # 1 game unit = 1 inch
 DIST_BANDS = [(0, 500, "close"), (500, 1200, "mid"), (1200, 99999, "long")]
-DIST_ZH = {"close": "近距離 (<500)", "mid": "中距離 (500-1200)", "long": "遠距離 (>1200)"}
+DIST_LABELS = {"close": ("Close range (under 13 m)", "近距離（13 公尺內）"),
+               "mid": ("Mid range (13-30 m)", "中距離（13–30 公尺）"),
+               "long": ("Long range (over 30 m)", "遠距離（30 公尺以上）")}
+PHASES = [(-1, 20, "early"), (20, 45, "mid"), (45, 75, "late"), (75, 999, "end")]
+PHASE_LABELS = {"early": ("0-20 s", "開局 20 秒內"), "mid": ("20-45 s", "20–45 秒"),
+                "late": ("45-75 s", "45–75 秒"), "end": ("75 s+", "75 秒後（回合後段）")}
+WCLASS_LABELS = {"rifle": ("Rifles", "步槍"), "pistol": ("Pistols", "手槍"), "smg": ("SMGs", "衝鋒槍"),
+                 "sniper": ("Snipers", "狙擊槍"), "shotgun": ("Shotguns", "霰彈槍"), "heavy": ("Machine guns", "機槍")}
+MIN_DECIDED = 15                      # fights with a result before a group is compared
+MIN_DELTA = 8                         # percentage points from the lobby before it is called out
+
+
+def _fight_cols(bu: pd.DataFrame) -> pd.DataFrame:
+    bu = bu.copy()
+    bu["killed"] = bu["killed"].astype("boolean").fillna(False).astype(bool)
+    bu["died"] = bu["died"].astype("boolean").fillna(False).astype(bool)
+    bu["dist"] = pd.to_numeric(bu["dist"], errors="coerce")
+    bu["t"] = pd.to_numeric(bu["t"], errors="coerce")
+    bu["band"] = pd.cut(bu["dist"], [lo for lo, _, _ in DIST_BANDS] + [DIST_BANDS[-1][1]], right=False,
+                        labels=[b for _, _, b in DIST_BANDS])
+    bu["phase"] = pd.cut(bu["t"], [lo for lo, _, _ in PHASES] + [PHASES[-1][1]], labels=[p for _, _, p in PHASES])
+    bu["first_hit"] = pd.to_numeric(bu["first_hit_n"], errors="coerce") == 1
+    return bu
+
+
+def _rate(b: pd.DataFrame) -> tuple[int, int, float | None]:
+    won, lost = int(b["killed"].sum()), int(b["died"].sum())
+    return won, lost, _pct(won, won + lost)
+
+
+def _group(me: pd.DataFrame, lob: pd.DataFrame, col: str, keys, labels) -> list[dict]:
+    rows = []
+    for k in keys:
+        m, l = me[me[col] == k], lob[lob[col] == k]
+        if not len(m):
+            continue
+        won, lost, wp = _rate(m)
+        lw, ll, lwp = _rate(l)
+        rows.append({"key": k, "label": labels[k][0], "label_zh": labels[k][1], "fights": int(len(m)),
+                     "share": round(len(m) / len(me), 3), "lobby_share": round(len(l) / len(lob), 3) if len(lob) else None,
+                     "won": won, "lost": lost, "win_pct": wp, "lobby_win_pct": lwp,
+                     "first_hit_pct": _pct(int(m["first_hit"].sum()), len(m)),
+                     "lobby_first_hit_pct": _pct(int(l["first_hit"].sum()), len(l)),
+                     "avg_dist_m": round(float(m["dist"].median()) * UNIT_M) if m["dist"].notna().any() else None})
+    return rows
+
+
+def _examples(lost: pd.DataFrame, n=4) -> list[dict]:
+    """Lost fights to watch again: one per match first, newest rounds first."""
+    ex = lost.sort_values(["match_id", "round"])
+    ex = pd.concat([ex.drop_duplicates("match_id", keep="last"), ex]).drop_duplicates(["match_id", "round"]).head(n)
+    return [{"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": None if pd.isna(r.t) else round(float(r.t), 1)}
+            for r in ex.itertuples()]
+
+
+def _lower_label(kind: str, r: dict) -> str:
+    """Group label for use inside an English sentence."""
+    if kind == "timing" or r["key"] == "smg":
+        return r["label"]
+    return r["label"].split(" (")[0].lower()
+
+
+def _fight_takeaways(me: pd.DataFrame, groups: dict) -> list[dict]:
+    """Plain-language findings: the groups of fights that differ most from the lobby."""
+    found = []
+    kinds = {"distance": ("band", "{l} fights", "{l}對槍"), "weapon": ("wclass", "Fights with {l}", "用{l}對槍"),
+             "timing": ("phase", "Fights at {l}", "{l}的對槍")}
+    for kind, rows in groups.items():
+        col, en_t, zh_t = kinds[kind]
+        for r in rows:
+            if r["win_pct"] is None or r["lobby_win_pct"] is None or r["won"] + r["lost"] < MIN_DECIDED:
+                continue
+            d = r["win_pct"] - r["lobby_win_pct"]
+            if abs(d) < MIN_DELTA:
+                continue
+            good = d > 0
+            label_en = _lower_label(kind, r)
+            label_zh = r["label_zh"] if kind != "distance" else r["label_zh"].split("（")[0]
+            subj_en, subj_zh = en_t.format(l=label_en), zh_t.format(l=label_zh)
+            subj_en = subj_en[0].upper() + subj_en[1:]
+            item = {"kind": kind, "key": r["key"], "good": good, "delta": round(d, 1), "fights": r["won"] + r["lost"],
+                    "en": f"{subj_en}: you win {r['win_pct']:.0f}%, the lobby {r['lobby_win_pct']:.0f}% "
+                          f"({r['won']} won, {r['lost']} lost). " + ("A strength." if good else "Worth working on."),
+                    "zh": f"{subj_zh}：你贏 {r['win_pct']:.0f}%，全場平均 {r['lobby_win_pct']:.0f}%"
+                          f"（贏 {r['won']}、輸 {r['lost']}）。" + ("這是你的強項。" if good else "這是要加強的地方。")}
+            if not good:
+                item["examples"] = _examples(me[(me[col] == r["key"]) & me["died"] & ~me["killed"]])
+            found.append(item)
+    found.sort(key=lambda x: -abs(x["delta"]) * math.sqrt(x["fights"]))
+    bad = [f for f in found if not f["good"]][:3]
+    good = [f for f in found if f["good"]][:2]
+    if not bad:
+        # nothing below the lobby: still point at the weakest area, so there is something to practise
+        cand = [(r["win_pct"] - r["lobby_win_pct"], kind, r) for kind, rows in groups.items() for r in rows
+                if r["win_pct"] is not None and r["lobby_win_pct"] is not None and r["won"] + r["lost"] >= MIN_DECIDED
+                and not any(f["kind"] == kind and f["key"] == r["key"] for f in good)]
+        if cand:
+            d, kind, r = min(cand, key=lambda c: c[0])
+            col, en_t, zh_t = kinds[kind]
+            lab_en = _lower_label(kind, r)
+            lab_zh = r["label_zh"] if kind != "distance" else r["label_zh"].split("（")[0]
+            subj_en = en_t.format(l=lab_en)
+            bad = [{"kind": kind, "key": r["key"], "good": False, "relative": True, "delta": round(d, 1),
+                    "fights": r["won"] + r["lost"],
+                    "en": f"{subj_en[0].upper() + subj_en[1:]}: you win {r['win_pct']:.0f}%, the lobby {r['lobby_win_pct']:.0f}% "
+                          f"({r['won']} won, {r['lost']} lost). Not below the lobby, but your weakest kind of fight.",
+                    "zh": f"{zh_t.format(l=lab_zh)}：你贏 {r['win_pct']:.0f}%，全場平均 {r['lobby_win_pct']:.0f}%"
+                          f"（贏 {r['won']}、輸 {r['lost']}）。沒有低於全場，但這是你相對最弱的對槍。",
+                    "examples": _examples(me[(me[col] == r["key"]) & me["died"] & ~me["killed"]])}]
+    return bad + good
 
 
 def engagements(db: DB, sid: str, maps=None, last_n=None) -> dict:
@@ -160,51 +272,79 @@ def engagements(db: DB, sid: str, maps=None, last_n=None) -> dict:
     if not mids:
         return {}
     ids = _ids(mids)
-    bu = db.q(f"SELECT * FROM bursts WHERE steamid = ? AND match_id IN ({ids})", [sid])
-    de = db.q(f"SELECT * FROM deaths WHERE steamid = ? AND match_id IN ({ids})", [sid])
-    ki = db.q(f"SELECT * FROM kills WHERE steamid = ? AND match_id IN ({ids})", [sid])
-    pr = db.q(f"SELECT * FROM player_rounds WHERE steamid = ? AND match_id IN ({ids})", [sid])
-    out = {}
+    bu = db.q(f"""SELECT match_id, map, "round", t, steamid, wclass, dist, killed, died, first_hit_n FROM bursts
+                  WHERE match_id IN ({ids})""")
+    de = db.q(f"SELECT killer_weapon FROM deaths WHERE steamid = ? AND match_id IN ({ids})", [sid])
+    pr = db.q(f"""SELECT steamid, won, opening FROM player_rounds WHERE match_id IN ({ids})""")
+    out = {"matches": len(mids)}
     if len(bu):
-        bu["killed"] = bu["killed"].astype("boolean").fillna(False).astype(bool)
-        bu["died"] = bu["died"].astype("boolean").fillna(False).astype(bool)
-        bands = []
-        for lo, hi, lab in DIST_BANDS:
-            b = bu[(bu["dist"] >= lo) & (bu["dist"] < hi)]
-            dec = int(b["killed"].sum() + b["died"].sum())
-            bands.append({"band": lab, "label_zh": DIST_ZH[lab], "fights": int(len(b)), "share": round(len(b) / len(bu), 3),
-                          "won": int(b["killed"].sum()), "lost": int(b["died"].sum()), "win_pct": _pct(int(b["killed"].sum()), dec),
-                          "first_hit_pct": _pct(int((pd.to_numeric(b["first_hit_n"], errors="coerce") == 1).sum()), len(b))})
-        out["distance"] = bands
-        w = []
-        for wc, b in bu.groupby("wclass"):
-            dec = int(b["killed"].sum() + b["died"].sum())
-            w.append({"wclass": wc, "fights": int(len(b)), "win_pct": _pct(int(b["killed"].sum()), dec),
-                      "avg_dist": round(float(b["dist"].median()), 0) if b["dist"].notna().any() else None})
-        out["by_weapon"] = sorted(w, key=lambda r: -r["fights"])
-        dec = int(bu["killed"].sum() + bu["died"].sum())
-        out["fight_win_pct"] = _pct(int(bu["killed"].sum()), dec)
-        out["avg_fight_dist"] = round(float(bu["dist"].median()), 0) if bu["dist"].notna().any() else None
-        # when in the round fights happen
-        bu["phase"] = pd.cut(bu["t"], [-1, 15, 30, 45, 60, 90, 999], labels=["0-15s", "15-30s", "30-45s", "45-60s", "60-90s", "90s+"])
-        out["fight_timing"] = [{"phase": str(ph), "fights": int(len(b)), "win_pct": _pct(int(b["killed"].sum()), int(b["killed"].sum() + b["died"].sum()))}
-                               for ph, b in bu.groupby("phase", observed=False)]
+        bu = _fight_cols(bu)
+        me, lob = bu[bu["steamid"] == sid], bu[bu["steamid"] != sid]
+        if len(me):
+            won, lost, wp = _rate(me)
+            out.update(fights=int(len(me)), won=won, lost=lost, undecided=int(len(me) - (me["killed"] | me["died"]).sum()),
+                       win_pct=wp, lobby_win_pct=_rate(lob)[2] if len(lob) else None,
+                       dist_m=round(float(me["dist"].median()) * UNIT_M) if me["dist"].notna().any() else None,
+                       lobby_dist_m=round(float(lob["dist"].median()) * UNIT_M) if len(lob) and lob["dist"].notna().any() else None,
+                       fights_per_match=round(len(me) / len(mids), 1))
+            groups = {
+                "distance": _group(me, lob, "band", [b for _, _, b in DIST_BANDS], DIST_LABELS),
+                "weapon": sorted(_group(me, lob, "wclass", [w for w in WCLASS_LABELS], WCLASS_LABELS), key=lambda r: -r["fights"]),
+                "timing": _group(me, lob, "phase", [p for _, _, p in PHASES], PHASE_LABELS),
+            }
+            out.update(groups)
+            out["takeaways"] = _fight_takeaways(me, groups)
     if len(de):
         kw = de["killer_weapon"].fillna("?").value_counts()
         out["killed_by"] = [{"weapon": w, "deaths": int(c), "share": round(c / len(de), 3)} for w, c in kw.head(6).items()]
         out["awp_death_pct"] = _pct(int((de["killer_weapon"] == "awp").sum()), len(de))
-        out["avg_death_dist"] = round(float(de["distance"].median()), 0) if de["distance"].notna().any() else None
     if len(pr):
-        n = len(pr)
-        op = pr["opening"].value_counts()
-        out["opening"] = {"rounds": n, "involved_pct": _pct(int(op.sum()), n), "won": int(op.get("k", 0)), "lost": int(op.get("d", 0)),
-                          "win_pct": _pct(int(op.get("k", 0)), int(op.sum())),
-                          "round_win_after_k": _pct(int(pr[pr["opening"] == "k"]["won"].sum()), int(op.get("k", 0))),
-                          "round_win_after_d": _pct(int(pr[pr["opening"] == "d"]["won"].sum()), int(op.get("d", 0)))}
-        out["first_contact_pct"] = _pct(int(pr["first_contact"].astype(bool).sum()), n)
-    if len(ki):
-        out["hs_kill_pct"] = _pct(int(ki["headshot"].astype(bool).sum()), len(ki))
+        mine, others = pr[pr["steamid"] == sid], pr[pr["steamid"] != sid]
+        def opening(x):
+            op = x["opening"].value_counts()
+            k, d = int(op.get("k", 0)), int(op.get("d", 0))
+            won = x["won"].astype("boolean").fillna(False).astype(bool)
+            return {"rounds": int(len(x)), "involved_pct": _pct(k + d, len(x)), "won": k, "lost": d, "win_pct": _pct(k, k + d),
+                    "round_win_after_k": _pct(int(won[x["opening"] == "k"].sum()), k),
+                    "round_win_after_d": _pct(int(won[x["opening"] == "d"].sum()), d)}
+        if len(mine):
+            out["opening"] = opening(mine)
+            if len(others):
+                lo = opening(others)
+                out["opening"]["lobby_involved_pct"] = lo["involved_pct"]
+                out["opening"]["lobby_win_pct"] = lo["win_pct"]
+    out["headline"] = _fight_headline(out)
     return out
+
+
+def _fight_headline(e: dict) -> dict | None:
+    """One sentence that sums up the fights."""
+    if e.get("win_pct") is None or e.get("lobby_win_pct") is None:
+        return None
+    d = e["win_pct"] - e["lobby_win_pct"]
+    if d >= 5:
+        en, zh = "You win more of your fights than the lobby", "你的對槍比全場平均強"
+    elif d <= -5:
+        en, zh = "You lose more of your fights than the lobby", "你的對槍比全場平均弱"
+    else:
+        en, zh = "You win about as many fights as the lobby", "你的對槍勝率和全場平均差不多"
+    en += f" ({e['win_pct']:.0f}% vs {e['lobby_win_pct']:.0f}%)."
+    zh += f"（{e['win_pct']:.0f}% 對 {e['lobby_win_pct']:.0f}%）。"
+    weak = next((t for t in e.get("takeaways", []) if not t["good"]), None)
+    strong = next((t for t in e.get("takeaways", []) if t["good"]), None)
+    if weak:
+        subj_en, subj_zh = weak["en"].split(":")[0], weak["zh"].split("：")[0]
+        subj_en = subj_en[0].lower() + subj_en[1:]
+        if weak.get("relative"):
+            en += f" Weakest: {subj_en}."
+            zh += f"相對最弱：{subj_zh}。"
+        else:
+            en += f" Biggest gap: {subj_en}."
+            zh += f"最需要加強：{subj_zh}。"
+    elif strong:
+        en += f" Best: {strong['en'].split(':')[0]}."
+        zh += f"最強：{strong['zh'].split('：')[0]}。"
+    return {"en": en, "zh": zh, "good": d >= 0}
 
 
 # ------------------------------------------------------------------ playbook
@@ -263,6 +403,9 @@ def playbook(db: DB, sid: str, map_name: str, side: str, last_n=None) -> dict:
             continue
         vc = s["place"].value_counts()
         if vc.empty:
+            continue
+        # still in their own spawn (the first seconds after freeze time): says nothing and would inflate predictability
+        if vc.index[0] == ("TSpawn" if side == "T" else "CTSpawn"):
             continue
         typ.append({"t": T, "place": vc.index[0], "share": round(vc.iloc[0] / alive, 3), "alive_pct": round(alive / n_rounds, 3),
                     "second": vc.index[1] if len(vc) > 1 else None})

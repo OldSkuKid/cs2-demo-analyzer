@@ -191,8 +191,27 @@ def demos():
     return J(out)
 
 
+_reports: OrderedDict = OrderedDict()
+
+
 @app.get("/api/match/{match_id}")
 def match(match_id: str, player: str | None = None):
+    # a match report only changes when the history does (its baseline compares with your other matches)
+    key = (match_id, player, int(db.q("SELECT count(*) AS n FROM matches")["n"].iloc[0]))
+    with _cache_lock:
+        body = _reports.get(key)
+        if body is not None:
+            _reports.move_to_end(key)
+    if body is None:
+        body = _match_report(match_id, player).body
+        with _cache_lock:
+            _reports[key] = body
+            while len(_reports) > 8:
+                _reports.popitem(last=False)
+    return Response(body, media_type="application/json")
+
+
+def _match_report(match_id: str, player: str | None):
     row = _match_row(match_id)
     data, p = _prepared(row["path"])
     rep = analyze(data, player=player, prepared=p) if player else analyze(data, prepared=p)
@@ -293,6 +312,27 @@ def map_places(map_name: str):
                     FROM positions WHERE map = ? AND place IS NOT NULL GROUP BY ALL)""", [map_name])
     by = {pl: [[float(a), float(b)] for a, b in zip(g["x"], g["y"])] for pl, g in pts.groupby("place")} if len(pts) else {}
     return J({"map": map_name, "callouts": table(map_name), "points": by})
+
+
+@app.get("/api/callouts")
+def callout_maps():
+    """Maps that have callouts or were played, for the callout editor."""
+    from .callouts import CALLOUTS
+    played = set(db.q("SELECT DISTINCT map FROM matches")["map"].dropna())
+    return J({"maps": sorted(played | set(CALLOUTS)), "played": sorted(played)})
+
+
+class PlaceName(BaseModel):
+    zh: str | None = None
+
+
+@app.post("/api/maps/{map_name}/places/{place}")
+def rename_place(map_name: str, place: str, body: PlaceName):
+    from .callouts import set_name
+    set_name(map_name, place, body.zh)
+    with _cache_lock:
+        _reports.clear()
+    return map_places(map_name)
 
 
 @app.get("/api/maps/{map_name}/radar.png")

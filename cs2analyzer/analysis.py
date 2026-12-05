@@ -225,6 +225,7 @@ def build_timelines(p: Prepared, focus: str | None = None) -> list[dict]:
                 "weapon": d["weapon"], "headshot": bool(d["headshot"]) if pd.notna(d["headshot"]) else False,
                 "place": d["user_last_place_name"], "traded": bool(d["traded"]), "after_round_end": bool(d["after_end"]),
                 "is_focus": focus is not None and d["user_steamid"] == focus,
+                "x": _r(d.get("user_X")), "y": _r(d.get("user_Y")), "kx": _r(d.get("attacker_X")), "ky": _r(d.get("attacker_Y")),
             } for _, d in dr.iterrows()],
             "utility": [{"t": _r(u["t"]), "player": u["name"], "side": u["side"], "type": u["type"],
                          "is_focus": focus is not None and u["steamid"] == focus}

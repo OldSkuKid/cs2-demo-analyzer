@@ -144,3 +144,24 @@ input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; }
 .place-raw { margin-left: 5px; font-size: .7rem; color: var(--muted); font-weight: 500; }
 .place-pop { position: fixed; z-index: 1000; pointer-events: none; width: 236px; padding: 8px; background: #111827; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 30px rgba(0,0,0,.55); display: block; font-weight: 500; }
 .place-hint { display: block; margin-top: 6px; font-size: .78rem; line-height: 1.35; white-space: normal; }
+
+/* engagement habits */
+.cardnote { font-size: .8rem; line-height: 1.45; margin: -4px 0 10px; }
+.headline .hl { font-size: 1.15rem; font-weight: 750; line-height: 1.5; }
+.headline.g { border-left: 3px solid var(--good); } .headline.b { border-left: 3px solid var(--bad); }
+.fg { padding: 10px 0; border-top: 1px solid var(--line); } .fg:first-of-type { border-top: 0; }
+.fgh { display: flex; justify-content: space-between; gap: 8px; font-size: .88rem; margin-bottom: 6px; flex-wrap: wrap; }
+.fgh .muted { font-size: .76rem; }
+.fgx { font-size: .76rem; margin-top: 4px; }
+.vs { display: grid; gap: 4px; }
+.vsrow { display: grid; grid-template-columns: 44px 1fr 52px; align-items: center; gap: 8px; font-size: .8rem; text-align: right; }
+.vsrow .vsl { text-align: left; }
+.big { font-size: 1.9rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.grid.g3 { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.callouts { display: grid; gap: 6px; max-height: 560px; overflow: auto; }
+.crow { display: grid; grid-template-columns: 1.1fr 1fr 1.4fr; gap: 10px; align-items: center; padding: 6px 4px; border-top: 1px solid var(--line); }
+.crow input { width: 100%; }
+@media (max-width: 700px) { .crow { grid-template-columns: 1fr; } }
+.hovertip { position: fixed; z-index: 60; max-width: 280px; background: #0d1320; border: 1px solid #33405a; border-radius: 10px;
+  padding: 8px 11px; font-size: .8rem; line-height: 1.45; color: var(--text, #e6e9ef); box-shadow: 0 8px 24px rgba(0,0,0,.45); pointer-events: none; }
+.has-tip { cursor: help; text-decoration: underline dotted rgba(140,155,190,.55); text-underline-offset: 3px; }

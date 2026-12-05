@@ -1,9 +1,25 @@
 import { createContext, useContext } from 'react'
+import { TIPS } from './tips'
 
 const ZH = {
   'My overview': '我的總覽', Matches: '比賽', Players: '玩家', Settings: '設定',
   'Importing demos': '匯入 demo 中', 'All demos imported': '所有 demo 已匯入', 'Import new demos': '匯入新 demo',
-  import_done_failed: '匯入完成，{n} 個失敗', 'Waiting for downloads': '等待下載完成',
+  import_done_failed: '匯入完成，{n} 個失敗', role_tip: '依你用主武器的對槍判斷：{p}% 是用狙擊槍（40% 以上 = 狙擊手，15% 以上 = 步槍兼狙）。', You: '你',
+  Callouts: '報點名稱', callout_editor_note: '輸入你平常怎麼叫這個位置，整個 app 的中文介面都會用這個名字。滑鼠移到位置上可以看它在地圖哪裡。清空就恢復預設。', 'not seen in your demos': '你的 demo 裡還沒出現過',
+  death_marks_legend: '紅點：你陣亡的位置 · 藍點：擊殺你的人站的位置', util_marks_legend: '點：這組道具每一顆的落點',
+  fights_n: '{n} 次對槍 · 贏 {w} 輸 {l}', first_bullet_line: '第一發就打中：你 {a}%，全場 {b}%',
+  fight_def: '「對槍」= 你對一個敵人開的一串槍。你殺了對方算贏，被對方殺了算輸，其餘沒分勝負。所有數字都和同場其他玩家（全場）比較。',
+  lobby_x: '全場 {x}', won_lost: '贏 {w} 輸 {l}', m: '公尺', 'Fights you win': '對槍勝率', 'Typical fight distance': '常見對槍距離',
+  opening_line: '你參與 {p} 回合的首殺（全場 {l}）', 'Fights per match': '每場對槍次數', undecided_line: '{n} 次沒分勝負',
+  'What stands out': '重點', 'Lost fights to rewatch': '輸掉的對槍，點進去看回放',
+  'By distance': '看距離', 'By weapon': '看武器', 'By round time': '看回合時間',
+  dist_note: '距離換算成公尺（約略）。遠距離最吃第一發的準度和 AWP。', few_fights: '分出勝負的次數太少，僅供參考。',
+  weapon_note: '你開槍用的槍。手槍對所有人都比較難贏，所以要和全場比，不要和自己的步槍比。',
+  timing_note: '回合開始（凍結時間結束）後幾秒。',
+  'The first kill of the round': '回合第一殺', opening_note: '回合第一個人倒下之後，你們隊伍贏下這回合的比例。',
+  'You get the first kill': '你拿到第一殺', 'You die first': '你第一個倒下', 'rounds won': '共 {n} 回合',
+  opening_win_line: '你打的首殺對決贏 {a}（全場 {b}）。',
+  'What kills you': '你被什麼槍打死', killed_by_note: '最常殺死你的槍。被 AWP 打死佔 {a}。', 'Waiting for downloads': '等待下載完成',
   waiting_retry: '{n} 個檔案下載中，稍後自動重試', Retry: '重試',
   fail_incomplete: '檔案不完整（下載中斷），讀不到內容。請在完美平台重新下載。', fail_locked: '檔案被其他程式佔用，稍後再試。',
   Rating: 'Rating', 'W-L': '勝-負', Rounds: '回合', Kills: '擊殺', Deaths: '死亡', Clutches: '殘局', 'Opening duels': '首殺對決',
@@ -40,11 +56,26 @@ const ZH = {
   'Deaths by round time': '依回合時間的陣亡分布', 'Your kills': '你的擊殺', 'Your deaths': '你的陣亡',
   'Where do you die on': '你在這張地圖哪裡死', 'Killer position': '擊殺者位置', 'Show killers': '顯示擊殺者',
   'Mistake examples': '失誤範例', 'Last {n} matches': '最近 {n} 場', 'K / D / A': 'K / D / A', 'HS %': '爆頭 %',
-  'Avg death time': '平均陣亡時間', 'First fight': '首次交火', 'Utility timing': '道具時機', 'ADR': 'ADR', 'KAST': 'KAST',
+  'Avg death time': '平均陣亡時間', 'First fight': '首次對槍', 'Utility timing': '道具時機', 'ADR': 'ADR', 'KAST': 'KAST',
   'Opening K': '首殺', 'Opening D': '首死', '3K+': '3殺+', 'Clutch W': '殘局勝',
 }
 
 const EN = {
+  role_tip: 'Worked out from your primary-weapon fights: {p}% were with a sniper rifle (40%+ = AWPer, 15%+ = rifle with some AWP).',
+  Lineup: 'Same landing spot?', 'Roughly the same': 'Roughly (within {m} m)', Scattered: 'Scattered (±{m} m)', 'Once only': 'Thrown once',
+  lineup_note: 'How far each grenade in this group landed from their average landing spot. "Same spot every time" means a practised lineup; "Scattered" means it lands somewhere different each time.',
+  callout_editor_note: 'Type the name you call each place; it is used everywhere in the app (Chinese view). Hover a place to see where it is. Clear the box to go back to the default.',
+  death_marks_legend: 'Red: where you died · blue: where the killer stood', util_marks_legend: 'Dots: where each of these grenades landed',
+  fights_n: '{n} fights · {w} won, {l} lost', first_bullet_line: 'First bullet hits: you {a}%, lobby {b}%',
+  fight_def: 'A fight is one burst of shots at an enemy. You win it if you kill them, lose it if they kill you; the rest had no result. Everything is compared with the other players in the same matches (the lobby).',
+  lobby_x: 'lobby {x}', won_lost: '{w} won, {l} lost', m: 'm',
+  opening_line: 'in {p} of your rounds (lobby {l})', undecided_line: '{n} fights had no result',
+  dist_note: 'Distance in metres (approximate). Long range is where the AWP and first-bullet accuracy matter most.', few_fights: 'Few fights with a result: only a rough guide.',
+  weapon_note: 'The gun you fired with. Pistols win fewer fights for everyone, so compare with the lobby, not with your rifles.',
+  timing_note: 'Seconds since the round started (after freeze time).',
+  opening_note: 'How often your team wins the round after the first kill of the round.',
+  opening_win_line: 'You win {a} of the opening duels you take (lobby {b}).',
+  killed_by_note: 'Guns that killed you most. AWP: {a} of your deaths.', 'rounds won': 'from {n} rounds',
   import_done_failed: 'Import finished, {n} failed', waiting_retry: '{n} file(s) still downloading, will retry automatically',
   fail_incomplete: 'File is incomplete (download was cut off) and has nothing readable. Download it again in Perfect World.',
   fail_locked: 'File is in use by another program, try again later.',
@@ -85,13 +116,13 @@ Object.assign(ZH, {
   'Head hit': '打中頭', 'Body hit': '打中身體', Miss: '沒中',
   placement_note: '每個點是你開槍時準心相對於敵人身體的位置（以遊戲單位計，蹲下的敵人已換算成站姿）。第一發沒有後座力，等於你的準心擺放。',
   'Where your hits land': '你打中哪裡', 'Accuracy by bullet number': '第幾發子彈的命中率', 'Hit %': '命中率',
-  'How many shots until you hit': '開幾槍才打中', Weapon: '武器', Fights: '交火次數', 'Landed a hit': '有打中',
+  'How many shots until you hit': '開幾槍才打中', Weapon: '武器', Fights: '對槍次數', 'Landed a hit': '有打中',
   '1st bullet hit': '第一發命中', 'Shots to 1st hit': '第幾發才中', 'Shots to kill': '擊殺用了幾發', 'HS kills': '爆頭擊殺',
-  fights_note: '一次交火 = 對同一個敵人的一串開槍（間隔 < 0.5 秒）。有 {n} 次交火完全沒打中。',
+  fights_note: '一次對槍 = 對同一個敵人的一串開槍（間隔 < 0.5 秒）。有 {n} 次對槍完全沒打中。',
   'Bullet that landed first': '第一個命中的是第幾發', Movement: '身法', 'First shot while moving': '第一發在移動中',
   'Strafing during spray': '掃射時在移動', 'Crouch during spray': '掃射中蹲下', 'Stop → shot (median)': '停下到開槍（中位數）',
   'Good counter-strafe: 100-200 ms': '好的急停：100-200 毫秒', 'Jump shots': '跳槍', 'Jumps per round': '每回合跳躍次數',
-  'How you peek': '你怎麼拉槍', 'per fight': '每次交火', Peek: '拉法', Share: '比例', 'Won the fight': '贏下交火',
+  'How you peek': '你怎麼拉槍', 'per fight': '每次對槍', Peek: '拉法', Share: '比例', 'Won the fight': '贏下對槍',
   'Time from stop to first shot': '停下到第一發的時間', 'Aim & movement': '槍法與身法',
 })
 Object.assign(ZH, { 'When & where you die': '何時何地陣亡', 'Mistakes': '失誤', 'Trend & maps': '趨勢與地圖', Economy: '經濟', movement: '身法' })
@@ -99,7 +130,7 @@ Object.assign(ZH, { 'Starting side': '開局陣營', 'Freeze time': '凍結時�
 Object.assign(ZH, { 'Downloading…': '下載中…' })
 Object.assign(ZH, {
   'Map & side overview': '各地圖與陣營', 'Round win %': '回合勝率', 'Survival %': '存活率', 'Takes opening %': '參與首殺比例',
-  Role: '角色', 'Post-plant spot': '下包後站位', 'Distance to bomb': '離包距離', 'Fights won': '交火勝率', 'Typical fight distance': '常見交火距離',
+  Role: '角色', 'Post-plant spot': '下包後站位', 'Distance to bomb': '離包距離', 'Fights won': '對槍勝率', 'Typical fight distance': '常見對槍距離',
   'game units': '遊戲單位', 'Takes the opening duel': '參與首殺對決', 'Round win after opening kill': '拿到首殺後回合勝率', 'after opening death': '首死後',
   'First contact of the round': '本回合第一個接觸敵人', 'of rounds': '的回合', 'Killed by AWP': '被 AWP 擊殺', 'Fights by distance': '各距離交火',
   Distance: '距離', Won: '贏', Lost: '輸', 'Win %': '勝率', 'Fights by weapon': '各武器交火', 'Typical distance': '常見距離',
@@ -109,9 +140,10 @@ Object.assign(ZH, {
   'Scouting notes': '情報 / 習慣摘要', 'Typical round': '典型回合', 'most common place at each moment': '每個時間點最常出現的位置', or: '或',
   alive: '存活', 'Where at what time': '什麼時間在哪裡', Positions: '站位', Utility: '道具', 'Kills & deaths': '擊殺與陣亡',
   'where they are': '在哪裡', 'Utility habits': '道具習慣', Type: '類型', 'Lands at': '落點', 'Thrown from': '丟出位置', Time: '時間',
-  Times: '次數', Lineup: '道具點', 'Same spot': '固定點', 'Average distance from the usual landing spot': '與平常落點的平均距離',
+  Times: '次數', Lineup: '落點穩不穩', 'Same spot every time': '固定', 'Roughly the same': '大致固定 ±{m}m', Scattered: '分散 ±{m}m', 'Once only': '只丟過一次',
+  lineup_note: '落點穩不穩：同一組道具每一顆，離它們平均落點有多遠。「固定」= 每次都丟在同一點，像背好的定點道具；「±3m」= 平均差 3 公尺；「分散」= 每次落點都不一樣，可能沒有固定丟法。',
   Smoke: '煙霧', Flash: '閃光', HE: '手雷', Molotov: '燃燒彈', 'No rounds on this side yet': '這個陣營還沒有回合資料',
-  Maps: '地圖優缺點', Habits: '交戰習慣', Playbook: '戰術習慣', Progress: '進步追蹤', 'Things to work on': '要改進的 3 件事', 'Went well': '做得好',
+  Maps: '地圖優缺點', Habits: '對槍習慣', Playbook: '戰術習慣', Progress: '進步追蹤', 'Things to work on': '要改進的 3 件事', 'Went well': '做得好',
   rotation_line: '下包前轉點 {n} 回合（{p}%），通常 {s} 秒離開原位，{d} 秒到位，回合勝率 {w}%',
   retake_line: '下包後回防 {n} 回合（{p}%），通常 {s} 秒開始回，{d} 秒到位，回合勝率 {w}%',
   progress_hint: '前 {a} 場 vs 最近 {b} 場', predict_hint: '前 30 秒在同一位置的機率，越高越容易被預判',
@@ -141,3 +173,14 @@ Object.assign(EN, {
   note_sniper: 'Sniper: the aim is a one-shot body hit, so the first-bullet height target is chest level (about 50). Movement is judged against scoped speed; quick-scopes and no-scopes are not counted as mistakes.',
   note_smg: 'SMGs and shotguns are made for moving shots, so only shots above 55% of max speed count as "moving", and they are not flagged as mistakes.',
   note_pistol: 'Pistols: the first bullet after stopping is accurate; moving shots are punished even more than with rifles (especially the Deagle).' })
+
+// hover explanations: find the English label behind the text on screen
+let REV = null
+export const tipFor = (lang, text) => {
+  if (!text) return null
+  const k = text.replace(/[⇅▲▼↑↓]/g, '').trim()
+  if (!REV) { REV = {}; for (const [en, zh] of Object.entries(ZH)) if (typeof zh === 'string') REV[zh] = REV[zh] || en }
+  const en = TIPS[k] ? k : REV[k]
+  const tip = en && TIPS[en]
+  return tip ? (lang === 'zh' ? tip[1] : tip[0]) : null
+}

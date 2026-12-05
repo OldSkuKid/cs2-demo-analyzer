@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { api } from './api'
+import HoverTips from './components/HoverTips'
 import Icon, { IconCtx, useIconSet } from './components/Icon'
 import { LangCtx, useT } from './i18n'
 import Match from './pages/Match'
@@ -97,6 +98,7 @@ export default function App() {
       <LangCtx.Provider value={lang}>
         <div className="app">
           <Nav state={state} lang={lang} setLang={setLang} onImport={onImport} />
+          <HoverTips />
           <main className="main">
             <Routes>
               <Route path="/" element={<Overview state={state} tick={tick} />} />
