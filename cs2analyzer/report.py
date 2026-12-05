@@ -28,7 +28,7 @@ def find_player(players: pd.DataFrame, query: str | None):
     if len(hit) == 1:
         return hit.iloc[0]["steamid"]
     if len(hit) > 1:
-        raise ValueError(f"'{query}' matches several players: {', '.join(hit['name'])}")
+        raise ValueError(f"'{query}' matches several players: {', '.join(hit['name'].fillna('?').astype(str))}")
     return None
 
 
@@ -54,7 +54,7 @@ def analyze(data, player: str | None = None, cfg: dict | None = None, prepared=N
     roster = p.teams.drop_duplicates("steamid")[["steamid", "name"]]
     sid = find_player(roster, player) if player else None
     if player and sid is None:
-        raise ValueError(f"player '{player}' not found. Players: {', '.join(roster['name'])}")
+        raise ValueError(f"player '{player}' not found. Players: {', '.join(roster['name'].fillna('?').astype(str))}")
     summary, insights = None, []
     timelines = build_timelines(p, sid)
     if sid is not None:
@@ -170,7 +170,7 @@ def materialize_report(base: dict, player: str | None = None) -> dict:
     roster = pd.DataFrame([{"steamid": r["steamid"], "name": r["name"]} for r in sb]) if sb else pd.DataFrame(columns=["steamid", "name"])
     sid = find_player(roster, player) if player else None
     if player and sid is None:
-        raise ValueError(f"player '{player}' not found. Players: {', '.join(roster['name'])}")
+        raise ValueError(f"player '{player}' not found. Players: {', '.join(roster['name'].fillna('?').astype(str))}")
 
     map_name = base.get("map")
     summary = None

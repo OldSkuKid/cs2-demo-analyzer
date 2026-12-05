@@ -19,6 +19,8 @@ export const StateCtx = { current: null }
 function failReason(t, err) {
   if (err.startsWith('incomplete:')) return t('fail_incomplete')
   if (err.startsWith('locked:')) return t('fail_locked')
+  if (err.startsWith('norounds:')) return t('fail_norounds')
+  if (err.startsWith('notdemo:')) return t('fail_notdemo')
   return err
 }
 
