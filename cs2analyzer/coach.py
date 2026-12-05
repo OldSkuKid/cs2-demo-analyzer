@@ -677,8 +677,10 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
     ids = _ids(mids)
     deaths = db.q(f"""SELECT match_id, "round", t, side, place, traded, adv FROM deaths
                       WHERE steamid = ? AND match_id IN ({ids}) AND killer_steamid IS NOT NULL""", [sid])
-    kills = db.q(f"""SELECT match_id, "round", t, side, place FROM deaths
-                     WHERE killer_steamid = ? AND match_id IN ({ids})""", [sid])
+    # where YOU stood when you got the kill (the kills table), the same source as the map report's strong spots.
+    # (deaths.place of your victims is where THEY stood, which made one place look both strong and losing.)
+    kills = db.q(f"""SELECT match_id, "round", t, side, place FROM kills
+                     WHERE steamid = ? AND match_id IN ({ids})""", [sid])
     ut = db.q(f"SELECT side, type, place, wasted, enemies_blinded, enemy_dmg FROM utility WHERE steamid = ? AND match_id IN ({ids})", [sid])
 
     keep_doing, stop_doing, utility_duo = [], [], []
@@ -701,8 +703,8 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
         sd = sd_row["side"]
         for sp in [x for x in sd_row.get("strong_places", []) if int(x["k"]) + int(x["d"]) >= CHEAT_MIN_FIGHTS][:1]:
             keep_doing.append({
-                "en": f"{sd} stronghold at {callout(map_name, sp['place'], 'en')}: {int(sp['k'])}K-{int(sp['d'])}D (K/D {sp['kd']:.2f}).",
-                "zh": f"{sd} 優勢點位 {callout(map_name, sp['place'], 'zh')}：{int(sp['k'])}殺-{int(sp['d'])}死（K/D {sp['kd']:.2f}）。",
+                "en": f"{sd} {callout(map_name, sp['place'], 'en')}: you win your fights here, {int(sp['k'])} kills and {int(sp['d'])} deaths (K/D {sp['kd']:.2f}). Keep playing this spot.",
+                "zh": f"{sd} {callout(map_name, sp['place'], 'zh')}：你在這裡打得好，{int(sp['k'])} 殺 {int(sp['d'])} 死（K/D {sp['kd']:.2f}）。這個位置可以繼續打。",
             })
 
     # Worst death spots & danger timing window
@@ -713,13 +715,16 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
         sp_k = kills[kills["place"].notna()].groupby(["side", "place"]).size().rename("k").reset_index() if len(kills) else pd.DataFrame(columns=["side", "place", "k"])
         sp_m = sp_d.merge(sp_k, on=["side", "place"], how="left").fillna({"k": 0})
         sp_m["kd"] = sp_m["k"] / sp_m["d"].clip(lower=1)
-        bad = sp_m[(sp_m["d"] + sp_m["k"] >= CHEAT_MIN_FIGHTS) & (sp_m["d"] >= max(5, len(mids)))].sort_values(["kd", "d"], ascending=[True, False])
+        # losing = clearly more deaths than kills there (the mirror of the map report's strong spots, so a place
+        # can never be listed as both)
+        bad = sp_m[(sp_m["d"] + sp_m["k"] >= CHEAT_MIN_FIGHTS) & (sp_m["d"] >= max(5, len(mids)))
+                   & (sp_m["d"] >= 1.5 * sp_m["k"])].sort_values(["kd", "d"], ascending=[True, False])
         for row in bad.head(2).itertuples(index=False):
             if worst_stop_zh is None:
                 worst_stop_zh = f"{row.side} {callout(map_name, row.place, 'zh')}"
             stop_doing.append({
-                "en": f"{row.side} {callout(map_name, row.place, 'en')} is a losing fight for you: {int(row.k)}K-{int(row.d)}D, deaths usually {row.avg_t:.0f}s after the round starts (freeze time over). Don't take it alone; bring utility or a teammate.",
-                "zh": f"{row.side} {callout(map_name, row.place, 'zh')} 對你是虧的位置：{int(row.k)}殺-{int(row.d)}死，通常在回合開始（凍結時間結束）後第 {row.avg_t:.0f} 秒陣亡。別一個人去，帶道具或隊友。",
+                "en": f"{row.side} {callout(map_name, row.place, 'en')}: you lose your fights here, only {int(row.k)} kills for {int(row.d)} deaths. Most of those deaths come about {row.avg_t:.0f}s into the round. Use utility or go with a teammate before taking it.",
+                "zh": f"{row.side} {callout(map_name, row.place, 'zh')}：你在這裡吃虧，只有 {int(row.k)} 殺卻死了 {int(row.d)} 次，大多在開局後第 {row.avg_t:.0f} 秒左右。去之前先丟道具，或跟隊友一起。",
             })
 
     # Best utility + Duo hold
