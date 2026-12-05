@@ -34,7 +34,8 @@ BULLET_COLS = ["tick", "steamid", "weapon", "wclass", "burst", "idx", "target", 
                "hit", "hitgroup", "speed_ratio", "moving", "airborne", "ducking"]
 BURST_COLS = ["tick", "steamid", "weapon", "wclass", "burst", "target", "dist", "shots", "hits", "first_hit_n", "killed",
               "shots_to_kill", "hs_kill", "died", "first_speed_ratio", "first_moving", "first_airborne", "spray_moving",
-              "crouch_spray", "stop_ms", "peek", "reversals", "pre_max_ratio", "pre_path"]
+              "crouch_spray", "stop_ms", "peek", "reversals", "pre_max_ratio", "pre_path",
+              "ttd_ms", "pre_aim_deg", "first_err_deg"]
 
 
 def _maxspeed(w, scoped):
@@ -42,7 +43,7 @@ def _maxspeed(w, scoped):
 
 
 def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFrame | None,
-               deaths: pd.DataFrame | None, tickrate: float):
+               deaths: pd.DataFrame | None, tickrate: float, spotted: pd.DataFrame | None = None):
     empty = pd.DataFrame(columns=BULLET_COLS), pd.DataFrame(columns=BURST_COLS)
     if fire_bullets is None or fire_bullets.empty or ticks is None or ticks.empty:
         return empty
@@ -132,42 +133,118 @@ def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFr
         for s_, g_ in deaths.groupby("user_steamid"):
             own_deaths[s_] = g_["tick"].to_numpy()
     # plain arrays per player: slicing numpy inside the burst loop is far cheaper than slicing frames
+    has_yaw = "yaw" in ticks.columns
+    tick_cols = ["steamid", "tick", "X", "Y", "speed"] + (["yaw"] if has_yaw else [])
     per_player = {}
-    for sid, g in ticks[["steamid", "tick", "X", "Y", "speed"]].groupby("steamid"):
+    for sid, g in ticks[tick_cols].groupby("steamid", sort=False):
         g = g.sort_values("tick")
-        per_player[sid] = (g["tick"].to_numpy(), g["speed"].to_numpy(dtype=float), g["X"].to_numpy(), g["Y"].to_numpy())
+        per_player[sid] = (
+            g["tick"].to_numpy(dtype="int64"),
+            g["speed"].to_numpy(dtype=float),
+            g["X"].to_numpy(dtype=float),
+            g["Y"].to_numpy(dtype=float),
+            g["yaw"].to_numpy(dtype=float) if has_yaw else None,
+        )
+    spotted_trans = {}
+    if spotted is not None and not spotted.empty and "spotted" in spotted.columns:
+        sp_df = spotted[["tick", "steamid", "spotted"]].copy()
+        sp_df["steamid"] = map_unique(sp_df["steamid"], norm_steamid)
+        sp_df = sp_df.dropna(subset=["steamid"]).sort_values(["steamid", "tick"])
+        for s_, g_ in sp_df.groupby("steamid", sort=False):
+            arr_s = g_["spotted"].fillna(False).astype(bool).to_numpy()
+            arr_t = g_["tick"].to_numpy(dtype="int64")
+            if len(arr_t) > 1:
+                idx_tr = np.flatnonzero(arr_s[1:] & ~arr_s[:-1]) + 1
+                if len(idx_tr):
+                    spotted_trans[s_] = arr_t[idx_tr]
+
     kills_by = {}
     if len(kills):
         hs = kills["headshot"] if "headshot" in kills else pd.Series(np.nan, index=kills.index)
         for s_, g_ in pd.DataFrame({"a": kills["attacker_steamid"], "t": kills["tick"], "h": hs}).groupby("a", sort=False):
             kills_by[s_] = (g_["t"].to_numpy(), g_["h"].to_numpy(dtype=object))
 
+    b_tick = b["tick"].to_numpy(dtype="int64")
+    b_sid = b["steamid"].to_numpy()
+    b_weapon = b["weapon"].to_numpy()
+    b_wclass = b["wclass"].to_numpy()
+    b_burst = b["burst"].to_numpy(dtype="int64")
+    b_target = b["target"].to_numpy()
+    b_dist = b["dist"].to_numpy(dtype=float)
+    b_hit = b["hit"].to_numpy(dtype=bool)
+    b_idx = b["idx"].to_numpy(dtype="int64")
+    b_sr = b["speed_ratio"].to_numpy(dtype=float)
+    b_mov = b["moving"].to_numpy(dtype=bool)
+    b_air = b["airborne"].to_numpy(dtype=bool)
+    b_duck = b["ducking"].to_numpy(dtype=bool)
+    b_scoped = b["is_scoped"].to_numpy()
+    b_yaw = b["yaw"].to_numpy(dtype=float)
+    b_err = b["err"].to_numpy(dtype=float)
+
+    splits = np.flatnonzero(b_burst[1:] != b_burst[:-1]) + 1
+    starts = np.r_[0, splits]
+    ends = np.r_[splits, len(b)]
+
+    ttd_lo_ticks = int(1.5 * tickrate)
+    pre_lo_ticks = int(1.0 * tickrate)
+    pre_hi_ticks = max(1, int(0.08 * tickrate))
+    pre_fallback_ticks = int(0.25 * tickrate)
+    pre_win_ticks = PRE_WINDOW_S * tickrate
+
     rows = []
-    for bid, g in b.groupby("burst", sort=False):
-        first = g.iloc[0]
-        sid, w = first["steamid"], first["weapon"]
-        t0, t1 = int(first["tick"]), int(g["tick"].iloc[-1])
-        tgt = g["target"].dropna()
-        target = tgt.mode().iloc[0] if len(tgt) else None
-        hits = g[g["hit"]]
-        first_hit_n = int(hits["idx"].iloc[0]) if len(hits) else None
+    for s_i, e_i in zip(starts, ends):
+        sid = b_sid[s_i]
+        w = b_weapon[s_i]
+        wc = b_wclass[s_i]
+        bid = int(b_burst[s_i])
+        t0 = int(b_tick[s_i])
+        t1 = int(b_tick[e_i - 1])
+
+        # modal non-null target
+        tgts = b_target[s_i:e_i]
+        target = None
+        if e_i - s_i == 1:
+            t_v = tgts[0]
+            target = None if pd.isna(t_v) else t_v
+        else:
+            counts = {}
+            for tv in tgts:
+                if tv is not None and not (isinstance(tv, float) and np.isnan(tv)):
+                    counts[tv] = counts.get(tv, 0) + 1
+            if counts:
+                target = max(counts, key=counts.get)
+
+        hit_slice = b_hit[s_i:e_i]
+        hit_pos = np.flatnonzero(hit_slice)
+        first_hit_n = int(b_idx[s_i + hit_pos[0]]) if len(hit_pos) else None
+        first_hit_tick = int(b_tick[s_i + hit_pos[0]]) if len(hit_pos) else None
+
         kt, kh = kills_by.get(sid, (None, None))
-        sel = np.flatnonzero((kt >= t0) & (kt <= t1 + 2)) if kt is not None else []
+        sel = np.flatnonzero((kt >= t0) & (kt <= t1 + 2)) if kt is not None else ()
         killed = len(sel) > 0
-        shots_to_kill = int((g["tick"] <= int(kt[sel[0]])).sum()) if killed else None
-        hs_kill = bool(kh[sel[0]]) if killed and pd.notna(kh[sel[0]]) else False
+        if killed:
+            kill_tick = int(kt[sel[0]])
+            shots_to_kill = int((b_tick[s_i:e_i] <= kill_tick).sum())
+            hs_val = kh[sel[0]]
+            hs_kill = bool(hs_val) if pd.notna(hs_val) else False
+        else:
+            shots_to_kill = None
+            hs_kill = False
+
         dd = own_deaths.get(sid)
         died = bool(dd is not None and ((dd >= t0) & (dd <= t1 + tickrate)).any())
-        spray = g[g["idx"] >= 3]
-        mxs = _maxspeed(w, bool(first["is_scoped"]) if pd.notna(first["is_scoped"]) else False)
-        acc = moving_ratio(first["wclass"])
+
+        scoped_val = b_scoped[s_i]
+        mxs = _maxspeed(w, bool(scoped_val) if pd.notna(scoped_val) else False)
+        acc = moving_ratio(wc)
+
         # pre-shot movement (1 s before the first bullet)
         stop_ms = reversals = pre_max = pre_path = None
         pp = per_player.get(sid)
         if pp is not None:
-            ticks_arr, spd_all, x_all, y_all = pp
-            i1 = np.searchsorted(ticks_arr, t0, side="right")
-            i0 = np.searchsorted(ticks_arr, t0 - PRE_WINDOW_S * tickrate, side="left")
+            ticks_arr, spd_all, x_all, y_all, _ = pp
+            i1 = int(np.searchsorted(ticks_arr, t0, side="right"))
+            i0 = int(np.searchsorted(ticks_arr, t0 - pre_win_ticks, side="left"))
             if i1 - i0 > 4:
                 spd = spd_all[i0:i1]
                 pre_max = float(np.nanmax(spd) / mxs) if np.isfinite(spd).any() else None
@@ -175,16 +252,47 @@ def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFr
                 stepd = np.hypot(np.diff(x), np.diff(y))
                 stepd = stepd[stepd < 40]
                 pre_path = float(stepd.sum())
-                # lateral (A/D) velocity relative to the shooter's view at the shot
-                yr = np.radians(first["yaw"])
+                yr = np.radians(b_yaw[s_i])
                 lat = (-np.sin(yr) * np.diff(x) + np.cos(yr) * np.diff(y)) * tickrate
                 sgn = np.sign(np.where(np.abs(lat) > 80, lat, 0))
                 sgn = sgn[sgn != 0]
                 reversals = int((np.diff(sgn) != 0).sum()) if len(sgn) > 1 else 0
                 fast = np.where(spd > acc * mxs)[0]
-                if not (first["speed_ratio"] > acc) and len(fast):
+                if not (b_sr[s_i] > acc) and len(fast):
                     stop_ms = round(1000 * (t0 - int(ticks_arr[i0 + fast[-1]])) / tickrate)
-        if first["speed_ratio"] > acc:
+
+        # Time-to-Damage (TTD) & Pre-aim error
+        ttd_ms = pre_aim_deg = None
+        first_err_deg = round(float(b_err[s_i]), 2) if np.isfinite(b_err[s_i]) else None
+        st_arr = spotted_trans.get(target) if target is not None else None
+        if st_arr is not None and first_hit_tick is not None:
+            p_ttd = int(np.searchsorted(st_arr, first_hit_tick, side="right")) - 1
+            if p_ttd >= 0 and st_arr[p_ttd] >= t0 - ttd_lo_ticks:
+                dt_ms = 1000.0 * (first_hit_tick - int(st_arr[p_ttd])) / tickrate
+                if 50.0 <= dt_ms <= 1500.0:
+                    ttd_ms = round(dt_ms)
+        if target is not None and pp is not None and pp[4] is not None:
+            tp = per_player.get(target)
+            if tp is not None:
+                t_ref = t0 - pre_fallback_ticks
+                if st_arr is not None:
+                    p_pre = int(np.searchsorted(st_arr, t0 - pre_hi_ticks, side="right")) - 1
+                    if p_pre >= 0 and st_arr[p_pre] >= t0 - pre_lo_ticks:
+                        t_ref = int(st_arr[p_pre])
+                si = int(np.searchsorted(pp[0], t_ref, side="right")) - 1
+                ti = int(np.searchsorted(tp[0], t_ref, side="right")) - 1
+                if si >= 0 and ti >= 0 and abs(int(pp[0][si]) - t_ref) <= 8 and abs(int(tp[0][ti]) - t_ref) <= 8:
+                    dx_p = tp[2][ti] - pp[2][si]
+                    dy_p = tp[3][ti] - pp[3][si]
+                    syaw_v = pp[4][si]
+                    if abs(dx_p) + abs(dy_p) > 1e-3 and np.isfinite(syaw_v):
+                        bear_p = np.degrees(np.arctan2(dy_p, dx_p))
+                        ang = abs((syaw_v - bear_p + 180.0) % 360.0 - 180.0)
+                        if ang <= 90.0:
+                            pre_aim_deg = round(float(ang), 1)
+
+        sr_0 = b_sr[s_i]
+        if sr_0 > acc:
             peek = "moving"
         elif reversals is not None and reversals >= 2:
             peek = "jiggle"
@@ -194,18 +302,25 @@ def aim_tables(fire_bullets: pd.DataFrame, ticks: pd.DataFrame, hurts: pd.DataFr
             peek = "counter"
         else:
             peek = "holding"
+
+        d_slice = b_dist[s_i:e_i]
+        d_fin = d_slice[np.isfinite(d_slice)]
+        dist_med = float(np.median(d_fin)) if len(d_fin) else None
+        spray_slice = b_mov[s_i + 2:e_i] if (e_i - s_i) >= 3 else ()
+
         rows.append({
-            "tick": t0, "steamid": sid, "weapon": w, "wclass": first["wclass"], "burst": int(bid), "target": target,
-            "dist": float(g["dist"].dropna().median()) if g["dist"].notna().any() else None,
-            "shots": len(g), "hits": int(g["hit"].sum()), "first_hit_n": first_hit_n, "killed": killed,
+            "tick": t0, "steamid": sid, "weapon": w, "wclass": wc, "burst": bid, "target": target,
+            "dist": dist_med,
+            "shots": int(e_i - s_i), "hits": int(len(hit_pos)), "first_hit_n": first_hit_n, "killed": killed,
             "shots_to_kill": shots_to_kill, "hs_kill": hs_kill, "died": died,
-            "first_speed_ratio": None if pd.isna(first["speed_ratio"]) else round(float(first["speed_ratio"]), 3),
-            "first_moving": bool(first["moving"]), "first_airborne": bool(first["airborne"]),
-            "spray_moving": round(float(spray["moving"].mean()), 3) if len(spray) else None,
-            "crouch_spray": bool((not first["ducking"]) and g["ducking"].iloc[1:].any()),
+            "first_speed_ratio": None if np.isnan(sr_0) else round(float(sr_0), 3),
+            "first_moving": bool(b_mov[s_i]), "first_airborne": bool(b_air[s_i]),
+            "spray_moving": round(float(np.mean(spray_slice)), 3) if len(spray_slice) else None,
+            "crouch_spray": bool((not b_duck[s_i]) and (e_i - s_i > 1) and bool(b_duck[s_i + 1:e_i].any())),
             "stop_ms": stop_ms, "peek": peek, "reversals": reversals,
             "pre_max_ratio": None if pre_max is None else round(pre_max, 3),
             "pre_path": None if pre_path is None else round(pre_path, 1),
+            "ttd_ms": ttd_ms, "pre_aim_deg": pre_aim_deg, "first_err_deg": first_err_deg,
         })
     bursts = pd.DataFrame(rows, columns=BURST_COLS)
     b["dist"] = b["dist"].astype(float).round(0)
@@ -228,7 +343,8 @@ PEEKS = {
 
 
 HEADLINE = ["accuracy", "hs_hit_share", "first_bullet_height", "head_level_pct", "first_moving_pct", "spray_moving_pct",
-            "crouch_spray_pct", "stop_ms_median", "jumps_per_round", "first_bullet_hit_pct", "first_airborne_pct"]
+            "crouch_spray_pct", "stop_ms_median", "jumps_per_round", "first_bullet_hit_pct", "first_airborne_pct",
+            "ttd_ms_median", "pre_aim_deg_median"]
 
 
 def summarize(bullets: pd.DataFrame, bursts: pd.DataFrame, footsteps: int = 0, jumps: int = 0, rounds: int = 0,
@@ -257,7 +373,8 @@ def summarize(bullets: pd.DataFrame, bursts: pd.DataFrame, footsteps: int = 0, j
 
 _NUMS_BULLETS = ["idx", "dist", "h_off", "v_off", "speed_ratio"]
 _BOOLS_BULLETS = ["hit", "moving", "airborne", "ducking"]
-_NUMS_BURSTS = ["shots", "hits", "first_hit_n", "shots_to_kill", "stop_ms", "spray_moving", "dist"]
+_NUMS_BURSTS = ["shots", "hits", "first_hit_n", "shots_to_kill", "stop_ms", "spray_moving", "dist",
+                "ttd_ms", "pre_aim_deg", "first_err_deg"]
 _BOOLS_BURSTS = ["killed", "hs_kill", "first_moving", "first_airborne", "crouch_spray"]
 
 
@@ -302,6 +419,10 @@ def _headline(out: dict, bullets: pd.DataFrame, bursts: pd.DataFrame, jumps: int
     long = bursts[bursts["shots"] >= 3]
     out["crouch_spray_pct"] = round(100 * float(long["crouch_spray"].mean()), 1) if len(long) else None
     out["jumps_per_round"] = round(jumps / rounds, 2) if rounds else None
+    ttds = bursts["ttd_ms"].dropna() if "ttd_ms" in bursts else pd.Series(dtype=float)
+    out["ttd_ms_median"] = round(float(ttds.median())) if len(ttds) else None
+    pas = bursts["pre_aim_deg"].dropna() if "pre_aim_deg" in bursts else pd.Series(dtype=float)
+    out["pre_aim_deg_median"] = round(float(pas.median()), 1) if len(pas) else None
     return out
 
 
@@ -375,6 +496,19 @@ def _summary(bullets: pd.DataFrame, bursts: pd.DataFrame, footsteps: int = 0, ju
     long = bursts[bursts["shots"] >= 3]
     out["crouch_spray_pct"] = round(100 * float(long["crouch_spray"].mean()), 1) if len(long) else None
     out["jumps_per_round"] = round(jumps / rounds, 2) if rounds else None
+    ttds = bursts["ttd_ms"].dropna() if "ttd_ms" in bursts else pd.Series(dtype=float)
+    out["ttd_ms_median"] = round(float(ttds.median())) if len(ttds) else None
+    out["ttd_hist"] = [{"bucket": lab, "count": int(((ttds >= lo) & (ttds < hi)).sum())}
+                       for lo, hi, lab in ((0, 300, "<300ms"), (300, 450, "300-450"), (450, 600, "450-600"),
+                                           (600, 800, "600-800"), (800, 99999, "800+"))] if len(ttds) else []
+    pas = bursts["pre_aim_deg"].dropna() if "pre_aim_deg" in bursts else pd.Series(dtype=float)
+    out["pre_aim_deg_median"] = round(float(pas.median()), 1) if len(pas) else None
+    out["pre_aim_hist"] = [{"bucket": lab, "count": int(((pas >= lo) & (pas < hi)).sum())}
+                           for lo, hi, lab in ((0, 5, "<5°"), (5, 10, "5-10°"), (10, 15, "10-15°"),
+                                               (15, 25, "15-25°"), (25, 360, "25°+"))] if len(pas) else []
+    if "first_err_deg" in bursts:
+        fe = bursts["first_err_deg"].dropna()
+        out["first_err_deg_median"] = round(float(fe.median()), 1) if len(fe) else None
     if lobby:
         out["lobby"] = lobby
     return out
@@ -431,3 +565,40 @@ def player_summary(p, steamid: str, cache=None) -> dict:
         if wc in lob:
             c["lobby"] = avg(lob[wc])
     return out
+
+
+def all_players_summary(p, cache=None) -> dict[str, dict]:
+    """Compute aim + lobby summaries for every player in the match in one pass."""
+    b, u, mv = cache or match_aim(p)
+    if len(b) and len(u):
+        b, u = _typed(b, u)
+    rounds = int(len(p.rounds))
+    sids = sorted(set(p.teams["steamid"]) | set(u["steamid"])) if len(p.teams) else sorted(set(u["steamid"]))
+    b_by = {s: g for s, g in b.groupby("steamid", sort=False)} if len(b) else {}
+    u_by = {s: g for s, g in u.groupby("steamid", sort=False)} if len(u) else {}
+    mv_by = {s: g for s, g in mv.groupby("steamid", sort=False)} if len(mv) else {}
+    empty_b, empty_u = b.iloc[0:0], u.iloc[0:0]
+    raw = {}
+    lob = {"all": {k: [] for k in HEADLINE}}
+    for sid in sids:
+        m = mv_by.get(sid)
+        bs = b_by.get(sid, empty_b)
+        us = u_by.get(sid, empty_u)
+        bs.attrs, us.attrs = dict(b.attrs), dict(u.attrs)
+        s = summarize(bs, us, int(m["footsteps"].sum()) if m is not None and len(m) else 0,
+                      int(m["jumps"].sum()) if m is not None and len(m) else 0, rounds, light=False)
+        raw[sid] = s
+        if len(us):
+            for scope, src in [("all", s)] + list(s.get("classes", {}).items()):
+                d = lob.setdefault(scope, {k: [] for k in HEADLINE})
+                for k in HEADLINE:
+                    if src.get(k) is not None:
+                        d[k].append(src[k])
+    avg = lambda d: {k: round(float(np.mean(v)), 1) for k, v in d.items() if v}
+    lob_all = avg(lob["all"])
+    for sid, s in raw.items():
+        s["lobby"] = lob_all
+        for wc, c in s.get("classes", {}).items():
+            if wc in lob:
+                c["lobby"] = avg(lob[wc])
+    return raw

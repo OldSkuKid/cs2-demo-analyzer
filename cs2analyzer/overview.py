@@ -161,7 +161,8 @@ def aim_overview(db: DB, steamid: str, mids: list, w: str, rounds: int) -> dict:
     ids = ",".join("'" + m.replace("'", "") + "'" for m in mids) or "''"
     lob = db.q(f"""SELECT AVG(hit::INT)*100 acc FROM bullets WHERE match_id IN ({ids}) AND steamid <> '{steamid}'""")
     lb = db.q(f"""SELECT AVG(first_moving::INT)*100 mv, AVG(CASE WHEN shots>=3 THEN crouch_spray::INT END)*100 cr,
-                         MEDIAN(stop_ms) st, AVG(CASE WHEN first_hit_n=1 THEN 1 ELSE 0 END)*100 fb
+                         MEDIAN(stop_ms) st, AVG(CASE WHEN first_hit_n=1 THEN 1 ELSE 0 END)*100 fb,
+                         MEDIAN(ttd_ms) ttd, MEDIAN(pre_aim_deg) pa
                   FROM bursts WHERE match_id IN ({ids}) AND steamid <> '{steamid}'""")
     first = db.q(f"""SELECT MEDIAN(v_off) h, AVG(CASE WHEN v_off BETWEEN 55 AND 75 THEN 1 ELSE 0 END)*100 hl
                      FROM bullets WHERE match_id IN ({ids}) AND steamid <> '{steamid}' AND idx=1 AND dist BETWEEN 150 AND 3500""")
@@ -180,6 +181,7 @@ def aim_overview(db: DB, steamid: str, mids: list, w: str, rounds: int) -> dict:
         out["recent_n"] = len(rec)
     out["lobby"] = {"accuracy": g(lob, "acc"), "first_moving_pct": g(lb, "mv"), "crouch_spray_pct": g(lb, "cr"),
                     "stop_ms_median": g(lb, "st"), "first_bullet_hit_pct": g(lb, "fb"),
+                    "ttd_ms_median": g(lb, "ttd"), "pre_aim_deg_median": g(lb, "pa"),
                     "first_bullet_height": g(first, "h"), "head_level_pct": g(first, "hl")}
     if len(bu):
         bu = bu.assign(first_hit_n=pd.to_numeric(bu["first_hit_n"], errors="coerce").fillna(0),

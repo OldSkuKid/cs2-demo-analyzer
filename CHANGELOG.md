@@ -4,6 +4,31 @@ All notable changes, newest first. Versions follow [semantic versioning](https:/
 Download a version from the [Releases](https://github.com/OldSkuKid/cs2-demo-analyzer/releases) page.
 Any version change re-parses demos and re-imports the history automatically on first launch (your tracked players are kept).
 
+## [1.6.0] - 2026-12-05
+
+### Added
+- **Utility Impact & Grading (`道具成效`):** New overview tab and match insight card grading utility from `S` to `D` (0–100) with lobby comparisons across flashes (enemies vs teammates blinded, blind duration, flash assists, effective % and team-flashes), HE grenades & molotovs (enemy/team damage, kills, burn duration, wasted throws with no nearby/damaged enemy), smokes (on-time % and duration from expiry events), plus clickable `?round=R&t=T` replay links for best and worst throws.
+- **2D Replay Upgrades:** Per-player HUD cards with live HP, armor/helmet (`K`/`KH`), defuse kit (`✂`), cash (`$`), and held utility badges (`S/F/H/M/D/C`); radar canvas HP bars, FOV vision cones, flashblind halos, and C4 carrier indicator; exact smoke/molotov expiry via `smokegrenade_expired` / `inferno_expire` entity IDs; clickable all-kills feed, `Jump to my death` / `Jump to plant` buttons, `Space` / `←` / `→` shortcuts, and `?round=R&t=T` deep linking from Mistakes, Utility, and Economy views.
+- **Time-to-Damage (TTD) & Pre-Aim Error:** Added 32 Hz `spotted` enemy visibility tracking to compute reaction Time-to-Damage (`ttd_ms`), pre-aim angular error (`pre_aim_deg`), and first-bullet angular error (`first_err_deg`), with Recharts histograms in the Aim panel.
+- **Teammate Synergy & Matchups (`隊友配合與對手`):** Premade teammate win %, rating alongside each teammate, mutual 5 s trade counts/rates, CT duo site holds (12–28 s proximity), toughest opponents (`nemesis`), and best head-to-head matchups.
+- **Economy & Round-Impact / WPA (`經濟與關鍵擊殺`):** Win Probability Added (`Swing`) per kill and death based on `(T alive, CT alive, post-plant)` state, added `Swing` column to match scoreboards, buy-vs-enemy-buy matchup matrix, high-impact (≥15%) vs low-leverage (≤5%) kill shares, top round-winning plays, and costliest deaths.
+- **Steam Account Picker (#17):** Settings dropdown populated from imported players (`my_steamid`), removing ambiguity between identical or changing display names.
+
+### Changed
+- **Live Callout Renaming (#12):** Match and recurring insight text now stores `[[place:RAW]]` tokens rendered dynamically against `callouts.json` overrides.
+- **Callout Coverage (#8, #9, #10):** Refined `de_mirage` (`Jungle` → `Jungle（長槍位）`) and `de_nuke` (`Mini` → `正門`); `scripts/unmapped_places.py` reports all played places mapped across `de_ancient`, `de_anubis`, `de_dust2`, `de_mirage`, and `de_nuke`.
+- **Database Schema v4:** Added `file_size` on `matches`, `ttd_ms`/`pre_aim_deg`/`first_err_deg` on `bursts`, impact/waste columns on `utility`, and the `round_impacts` table; old cache artifacts from prior versions are pruned automatically on startup.
+
+### Performance
+- **Instant First Match Open (#14):** Match import now builds and gzips a player-agnostic base report cache (`build_base_report` + `materialize_report`), making first match open sub-second without re-parsing the demo.
+- **Faster Parsing & Aim Pipeline (#13):** Vectorized `place_grid` coordinate lookup, numpy-sliced burst loop in `aim.py`, O(N) sorted trade scan and pre-indexed grouping in `analysis.py`, plus @8fps HUD prop sampling instead of full-tick scalar overhead.
+- **Frontend Code Splitting (#15):** Lazy-loaded overview/match panels with React `Suspense` and Vite `manualChunks` (`vendor-react`, `vendor-charts`), keeping every JS chunk below 500 KB.
+
+### Fixed
+- **Partial Demo Replacement (#11):** Finished downloads replace earlier truncated imports cleanly (`match_id` by file stem + `file_size` change detection) instead of skipping or duplicating matches, and match API caching tracks `MAX(added_at)`.
+- Opening a match where the default player did not play renders cleanly without focus instead of failing lookup.
+- Fixed Replay HUD frame lookup at round end and `?t=` deep-link jump state when switching rounds.
+
 ## [1.5.0] - 2026-12-05
 
 ### Changed

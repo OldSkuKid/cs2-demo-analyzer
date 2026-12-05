@@ -27,7 +27,13 @@ def _side_rounds(p: Prepared, sid: str, side: str):
     return set(p.teams[(p.teams["steamid"] == sid) & (p.teams["side"] == side)]["round"])
 
 
-def rule_early_deaths(p: Prepared, sid: str):
+def _place_label(map_name: str | None, place: str | None, lang: str, raw_places: bool) -> str:
+    if not place:
+        return ""
+    return f"[[place:{place}]]" if raw_places else (callout(map_name, place, lang) or place)
+
+
+def rule_early_deaths(p: Prepared, sid: str, raw_places: bool = False):
     cfg, out = p.cfg, []
     d = p.deaths[(p.deaths["user_steamid"] == sid) & ~p.deaths["after_end"]]
     for side in ("T", "CT"):
@@ -38,7 +44,8 @@ def rule_early_deaths(p: Prepared, sid: str):
         rate = len(early) / len(rounds)
         if len(early) >= cfg["early_death_min_count"] and rate >= cfg["early_death_rate_medium"]:
             place = _top_place(early["user_last_place_name"])
-            where = f" around {callout(p.data.map_name, place, 'en')}" if place else ""
+            where = f" around {_place_label(p.data.map_name, place, 'en', raw_places)}" if place else ""
+            where_zh = f"，多半在 {_place_label(p.data.map_name, place, 'zh', raw_places)}" if place else ""
             sev = "high" if rate >= cfg["early_death_rate_high"] else "medium"
             out.append(_ins("timing", sev,
                 f"You died within the first {int(cfg['early_death_s'])}s on {side} side in {len(early)} of {len(rounds)} rounds"
@@ -46,7 +53,7 @@ def rule_early_deaths(p: Prepared, sid: str):
                 f"they've used any utility — wait for a flash or a teammate before taking that fight.",
                 early["round"], zh=(
                     f"{'T 方' if side == 'T' else 'CT 方'}有 {len(early)}/{len(rounds)} 回合（{rate:.0%}）你在開局 {int(cfg['early_death_s'])} 秒內陣亡"
-                    f"{f'，多半在 {callout(p.data.map_name, place)}' if place else ''}，平均 {early['t'].mean():.1f} 秒。過早陣亡讓隊伍在還沒用道具前就 4 打 5——"
+                    f"{where_zh}，平均 {early['t'].mean():.1f} 秒。過早陣亡讓隊伍在還沒用道具前就 4 打 5——"
                     f"先等閃光或隊友再接這場對槍。"), side=side, avg_time=round(early["t"].mean(), 1), place=place, rate=round(rate, 2)))
     return out
 
@@ -72,7 +79,7 @@ def rule_first_death(p: Prepared, sid: str):
                  rate=round(rate, 2), traded_rate=round(traded, 2), avg_time=round(mine["t"].mean(), 1))]
 
 
-def rule_opening_duels(p: Prepared, sid: str):
+def rule_opening_duels(p: Prepared, sid: str, raw_places: bool = False):
     cfg = p.cfg
     ok = p.deaths[p.deaths["enemy_kill"] & ~p.deaths["after_end"]].sort_values("tick").drop_duplicates("round")
     won = ok[ok["attacker_steamid"] == sid]
@@ -86,12 +93,13 @@ def rule_opening_duels(p: Prepared, sid: str):
     if wr <= cfg["opening_winrate_medium"]:
         sev = "high" if wr <= cfg["opening_winrate_high"] else "medium"
         place = _top_place(lost["user_last_place_name"])
-        where = f" Most lost duels were around {callout(p.data.map_name, place, 'en')}." if place else ""
+        where = f" Most lost duels were around {_place_label(p.data.map_name, place, 'en', raw_places)}." if place else ""
+        where_zh = f"大多輸在 {_place_label(p.data.map_name, place, 'zh', raw_places)}。" if place else ""
         return [_ins("timing", sev,
             f"You lost {len(lost)} of {att} opening duels ({wr:.0%} won), average {avg_t:.1f}s into the round.{where} "
             f"Consider letting a teammate take first contact or using utility to isolate the duel.",
             lost["round"], zh=(f"首殺對決輸了 {len(lost)}/{att} 次（勝率 {wr:.0%}），平均在回合 {avg_t:.1f} 秒。"
-                               f"{f'大多輸在 {callout(p.data.map_name, place)}。' if place else ''}可以讓隊友先接觸，或用道具把對槍拆成一對一。"),
+                               f"{where_zh}可以讓隊友先接觸，或用道具把對槍拆成一對一。"),
             won=len(won), lost=len(lost), avg_time=round(avg_t, 1), place=place)]
     if wr >= 0.6:
         return [_ins("combat", "positive",
@@ -212,11 +220,12 @@ RULES = [rule_early_deaths, rule_first_death, rule_opening_duels, rule_untraded,
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "positive": 3}
 
 
-def generate_insights(p: Prepared, steamid: str) -> list[dict]:
+def generate_insights(p: Prepared, steamid: str, raw_places: bool = False) -> list[dict]:
     out = []
     for rule in RULES:
         try:
-            for ins in rule(p, steamid):
+            kwargs = {"raw_places": raw_places} if raw_places and "raw_places" in rule.__code__.co_varnames else {}
+            for ins in rule(p, steamid, **kwargs):
                 key = rule.__name__.replace("rule_", "")
                 side = ins["evidence"].get("side")
                 if ins["severity"] == "positive":

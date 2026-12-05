@@ -29,7 +29,7 @@ export default function Matches({ state, tick }) {
       <div className="row between wrap" style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>{t('Matches')} <span className="muted" style={{ fontSize: '.9rem' }}>{f.length}</span></h2>
         <div className="row">
-          {me && <div className="seg"><button className={mine ? 'on' : ''} onClick={() => setMine(true)}>{state.settings.my_name}</button><button className={!mine ? 'on' : ''} onClick={() => setMine(false)}>{t('All')}</button></div>}
+          {me && <div className="seg"><button className={mine ? 'on' : ''} onClick={() => setMine(true)}>{state.me_name || state.settings.my_name || t('Me')}</button><button className={!mine ? 'on' : ''} onClick={() => setMine(false)}>{t('All')}</button></div>}
           <div className="seg"><button className={view === 'table' ? 'on' : ''} onClick={() => setView('table')}>{t('Table')}</button><button className={view === 'cards' ? 'on' : ''} onClick={() => setView('cards')}>{t('Cards')}</button></div>
         </div>
       </div>

@@ -142,12 +142,17 @@ def place_grid(ticks: pd.DataFrame) -> dict:
     if "last_place_name" not in ticks:
         return {}
     t = ticks[ticks["is_alive"].astype(bool) & ticks["last_place_name"].notna() & (ticks["last_place_name"] != "")]
+    if t.empty:
+        return {}
     t = t.iloc[::4]
-    cx = (t["X"] // PLACE_CELL).astype("int64")
-    cy = (t["Y"] // PLACE_CELL).astype("int64")
-    g = pd.DataFrame({"cx": cx, "cy": cy, "p": t["last_place_name"].astype(str)})
-    top = g.groupby(["cx", "cy"])["p"].agg(lambda s: s.value_counts().index[0])
-    return {(int(a), int(b)): v for (a, b), v in top.items()}
+    g = pd.DataFrame({
+        "cx": (t["X"] // PLACE_CELL).astype("int64"),
+        "cy": (t["Y"] // PLACE_CELL).astype("int64"),
+        "p": t["last_place_name"].astype(str),
+    })
+    counts = g.groupby(["cx", "cy", "p"], sort=False).size().reset_index(name="n")
+    top = counts.sort_values(["n", "p"], ascending=[False, True]).drop_duplicates(["cx", "cy"])
+    return {(int(cx), int(cy)): p for cx, cy, p in zip(top["cx"], top["cy"], top["p"])}
 
 
 def place_at(grid: dict, x, y, ring: int = 3):
@@ -171,11 +176,67 @@ def place_at(grid: dict, x, y, ring: int = 3):
     return None
 
 
-def replay_frames(ticks: pd.DataFrame) -> pd.DataFrame:
+def compact_inventory(inv) -> str:
+    """Encode a player's grenade/C4 inventory list into a compact string like 'SF2HC'."""
+    if inv is None or (isinstance(inv, float) and np.isnan(inv)):
+        return ""
+    if isinstance(inv, np.ndarray):
+        inv = inv.tolist()
+    if not isinstance(inv, (list, tuple)):
+        return ""
+    s = f = h = m = d = c = 0
+    for item in inv:
+        it = str(item).strip().lower()
+        if "smoke" in it:
+            s += 1
+        elif "flash" in it:
+            f += 1
+        elif "high explosive" in it or it == "hegrenade":
+            h += 1
+        elif "molotov" in it or "incendiary" in it:
+            m += 1
+        elif "decoy" in it:
+            d += 1
+        elif "c4" in it:
+            c += 1
+    out = []
+    for ch, cnt in (("S", s), ("F", f), ("H", h), ("M", m), ("D", d), ("C", c)):
+        if cnt == 1:
+            out.append(ch)
+        elif cnt > 1:
+            out.append(f"{ch}{cnt}")
+    return "".join(out)
+
+
+def replay_frames(ticks: pd.DataFrame, hud_df: pd.DataFrame | None = None) -> pd.DataFrame:
     fr = ticks[ticks["tick"] % FRAME_EVERY == 0][
         ["tick", "steamid", "name", "X", "Y", "Z", "yaw", "health", "is_alive", "team_num", "weapon",
          "current_equip_value", "flash_duration"]].copy()
     fr["name"] = map_unique(fr["name"], clean_name)
+    if hud_df is not None and not hud_df.empty:
+        h = hud_df.copy()
+        if "steamid" not in h.columns and "user_steamid" in h.columns:
+            h = h.rename(columns={"user_steamid": "steamid"})
+        keep = [c for c in ("tick", "steamid", "armor_value", "has_helmet", "has_defuser", "balance", "inventory") if c in h.columns]
+        if {"tick", "steamid"} <= set(keep):
+            h = h[keep].drop_duplicates(["tick", "steamid"])
+            fr = fr.merge(h, on=["tick", "steamid"], how="left")
+    armor_col = fr["armor_value"] if "armor_value" in fr.columns else pd.Series(0, index=fr.index)
+    helmet_col = fr["has_helmet"] if "has_helmet" in fr.columns else pd.Series(False, index=fr.index)
+    defuser_col = fr["has_defuser"] if "has_defuser" in fr.columns else pd.Series(False, index=fr.index)
+    bal_col = fr["balance"] if "balance" in fr.columns else pd.Series(0, index=fr.index)
+    fr["armor"] = pd.to_numeric(armor_col, errors="coerce").fillna(0).astype("int16")
+    fr["helmet"] = helmet_col.fillna(False).astype(bool)
+    fr["defuser"] = defuser_col.fillna(False).astype(bool)
+    fr["balance"] = pd.to_numeric(bal_col, errors="coerce").fillna(0).astype("int32")
+    if "inventory" in fr.columns:
+        fr["util"] = [compact_inventory(v) for v in fr["inventory"]]
+        fr = fr.drop(columns=["inventory"])
+    else:
+        fr["util"] = ""
+    for drop_c in ("armor_value", "has_helmet", "has_defuser"):
+        if drop_c in fr.columns:
+            fr = fr.drop(columns=[drop_c])
     for c, t in (("X", "float32"), ("Y", "float32"), ("Z", "float32"), ("yaw", "float32"), ("flash_duration", "float32"),
                  ("health", "int16"), ("team_num", "int8"), ("current_equip_value", "int32")):
         fr[c] = pd.to_numeric(fr[c], errors="coerce").fillna(0).astype(t)

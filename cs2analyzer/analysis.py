@@ -163,14 +163,29 @@ def prepare(data, cfg: dict | None = None) -> Prepared:
     # trades
     deaths = deaths.sort_values("tick").reset_index(drop=True)
     win = int(cfg["trade_window_s"] * tr)
-    traded = []
-    for _, d in deaths.iterrows():
-        if not d["enemy_kill"]:
-            traded.append(False)
-            continue
-        later = deaths[(deaths["round"] == d["round"]) & (deaths["tick"] > d["tick"]) & (deaths["tick"] <= d["tick"] + win)
-                       & (deaths["user_steamid"] == d["attacker_steamid"]) & (deaths["attacker_side"] == d["user_side"])]
-        traded.append(len(later) > 0)
+    traded = [False] * len(deaths)
+    if len(deaths):
+        d_rnd = deaths["round"].to_numpy()
+        d_tick = deaths["tick"].to_numpy()
+        d_ek = deaths["enemy_kill"].to_numpy()
+        d_vic = deaths["user_steamid"].to_numpy()
+        d_att = deaths["attacker_steamid"].to_numpy()
+        d_uside = deaths["user_side"].to_numpy()
+        d_aside = deaths["attacker_side"].to_numpy()
+        n_d = len(deaths)
+        for i in range(n_d):
+            if not d_ek[i]:
+                continue
+            tk_lim = d_tick[i] + win
+            rnd_i = d_rnd[i]
+            att_i = d_att[i]
+            us_i = d_uside[i]
+            for j in range(i + 1, n_d):
+                if d_tick[j] > tk_lim:
+                    break
+                if d_rnd[j] == rnd_i and d_vic[j] == att_i and d_aside[j] == us_i:
+                    traded[i] = True
+                    break
     deaths["traded"] = traded
     return Prepared(data, rounds, teams, deaths, hurts, util, blinds, plants, defuses, explosions, contacts, cfg)
 
@@ -187,22 +202,33 @@ def _r(x, n=1):
     return None if x is None or (isinstance(x, float) and np.isnan(x)) else round(float(x), n)
 
 
+def _by_round(df: pd.DataFrame) -> dict[int, pd.DataFrame]:
+    if df is None or df.empty or "round" not in df.columns:
+        return {}
+    return {int(rn): g for rn, g in df.groupby("round", sort=False)}
+
+
 def build_timelines(p: Prepared, focus: str | None = None) -> list[dict]:
     tr = p.data.tickrate
+    empty_df = pd.DataFrame()
+    sides = _side_lookup(p.teams)
+    c_by = _by_round(p.contacts)
+    d_by = _by_round(p.deaths)
+    pl_by = _by_round(p.plants)
+    de_by = _by_round(p.defuses)
+    ex_by = _by_round(p.explosions)
+    u_by = _by_round(p.utility)
     out = []
     for _, r in p.rounds.iterrows():
         rn = int(r["round"])
-        side = None
-        if focus:
-            s = p.teams[(p.teams["round"] == rn) & (p.teams["steamid"] == focus)]["side"]
-            side = s.iloc[0] if len(s) else None
-        c = p.contacts[p.contacts["round"] == rn]
-        dr = p.deaths[p.deaths["round"] == rn]
-        ok = dr[dr["enemy_kill"] & ~dr["after_end"]]
-        pl = p.plants[p.plants["round"] == rn]
-        de = p.defuses[p.defuses["round"] == rn]
-        ex = p.explosions[p.explosions["round"] == rn] if len(p.explosions) else p.explosions
-        ut = p.utility[p.utility["round"] == rn]
+        side = sides.get((rn, focus)) if focus else None
+        c = c_by.get(rn, empty_df)
+        dr = d_by.get(rn, empty_df)
+        ok = dr[dr["enemy_kill"] & ~dr["after_end"]] if len(dr) else empty_df
+        pl = pl_by.get(rn, empty_df)
+        de = de_by.get(rn, empty_df)
+        ex = ex_by.get(rn, empty_df)
+        ut = u_by.get(rn, empty_df)
         tl = {
             "round": rn,
             "winner": r["winner"],
@@ -221,13 +247,14 @@ def build_timelines(p: Prepared, focus: str | None = None) -> list[dict]:
                                                   "inferred": bool(de.iloc[0].get("inferred", False))},
             "bomb_exploded": None if ex.empty else {"t": _r(ex.iloc[0]["t"]), "inferred": bool(ex.iloc[0].get("inferred", False))},
             "deaths": [{
-                "t": _r(d["t"]), "victim": d["user_name"], "victim_side": d["user_side"], "killer": d["attacker_name"],
+                "t": _r(d["t"]), "victim": d["user_name"], "victim_steamid": d["user_steamid"],
+                "victim_side": d["user_side"], "killer": d["attacker_name"],
                 "weapon": d["weapon"], "headshot": bool(d["headshot"]) if pd.notna(d["headshot"]) else False,
                 "place": d["user_last_place_name"], "traded": bool(d["traded"]), "after_round_end": bool(d["after_end"]),
                 "is_focus": focus is not None and d["user_steamid"] == focus,
                 "x": _r(d.get("user_X")), "y": _r(d.get("user_Y")), "kx": _r(d.get("attacker_X")), "ky": _r(d.get("attacker_Y")),
             } for _, d in dr.iterrows()],
-            "utility": [{"t": _r(u["t"]), "player": u["name"], "side": u["side"], "type": u["type"],
+            "utility": [{"t": _r(u["t"]), "player": u["name"], "steamid": u["steamid"], "side": u["side"], "type": u["type"],
                          "is_focus": focus is not None and u["steamid"] == focus}
                         for _, u in ut.iterrows()],
         }
@@ -291,47 +318,87 @@ def clutches(p: Prepared) -> pd.DataFrame:
 
 
 def player_stats(p: Prepared) -> pd.DataFrame:
-    tr = p.data.tickrate
+    if p.teams is None or p.teams.empty:
+        return pd.DataFrame()
     rows = []
     util = utility_on_time(p)
     cl = clutches(p)
-    players = p.teams.groupby("steamid")["name"].last()
+    players = p.teams.groupby("steamid", sort=False)["name"].last()
     rounds_winner = dict(zip(p.rounds["round"], p.rounds["winner"]))
+
+    teams_by = {sid: g for sid, g in p.teams.groupby("steamid", sort=False)}
+    ek_deaths = p.deaths[p.deaths["enemy_kill"]] if len(p.deaths) else p.deaths
+    kills_by = {sid: g for sid, g in ek_deaths.groupby("attacker_steamid", sort=False)} if len(ek_deaths) else {}
+    assists_by = {sid: g for sid, g in ek_deaths[ek_deaths["assister_steamid"].notna()].groupby("assister_steamid", sort=False)} if len(ek_deaths) else {}
+    deaths_by = {sid: g for sid, g in p.deaths.groupby("user_steamid", sort=False)} if len(p.deaths) else {}
+    eh_all = p.hurts[p.hurts["enemy_dmg"]] if len(p.hurts) else p.hurts
+    dmg_by = eh_all.groupby("attacker_steamid")["eff_dmg"].sum().to_dict() if len(eh_all) else {}
+
+    first_eng_map = {}
+    eh_live = eh_all[~eh_all["after_end"]] if len(eh_all) else eh_all
+    if len(eh_live):
+        for rn, att, vic, t_val in zip(eh_live["round"], eh_live["attacker_steamid"], eh_live["user_steamid"], eh_live["t"]):
+            r_i = int(rn)
+            if pd.notna(att):
+                first_eng_map.setdefault((att, r_i), t_val)
+            if pd.notna(vic):
+                first_eng_map.setdefault((vic, r_i), t_val)
+
+    live_ek = ek_deaths[~ek_deaths["after_end"]] if len(ek_deaths) else ek_deaths
+    ok = live_ek.drop_duplicates("round") if len(live_ek) else live_ek
+    ok_att = ok["attacker_steamid"].value_counts().to_dict() if len(ok) else {}
+    ok_vic = ok["user_steamid"].value_counts().to_dict() if len(ok) else {}
+    firsts = live_ek.sort_values("tick").drop_duplicates(["round", "user_side"]) if len(live_ek) else live_ek
+    firsts_cnt = firsts["user_steamid"].value_counts().to_dict() if len(firsts) else {}
+
+    util_by = {sid: g for sid, g in util.groupby("steamid", sort=False)} if len(util) else {}
+    flashes_df = p.utility[p.utility["type"] == "flash"] if len(p.utility) else p.utility
+    flashes_cnt = flashes_df["steamid"].value_counts().to_dict() if len(flashes_df) else {}
+    blinds_by = {sid: g for sid, g in p.blinds.groupby("attacker_steamid", sort=False)} if len(p.blinds) else {}
+    cl_by = {sid: g for sid, g in cl.groupby("steamid", sort=False)} if len(cl) else {}
+    empty_df = pd.DataFrame()
+
     for sid, name in players.items():
-        played = sorted(p.teams[p.teams["steamid"] == sid]["round"].unique())
+        my_team = teams_by.get(sid)
+        if my_team is None or my_team.empty:
+            continue
+        my_sides = my_team.drop_duplicates("round", keep="last").set_index("round")["side"]
+        played = sorted(my_sides.index.unique())
         n = len(played)
         if n == 0:
             continue
-        kills = p.deaths[(p.deaths["attacker_steamid"] == sid) & p.deaths["enemy_kill"]]
-        deaths = p.deaths[p.deaths["user_steamid"] == sid]
-        assists = p.deaths[(p.deaths["assister_steamid"] == sid) & p.deaths["enemy_kill"]]
-        dmg = p.hurts[(p.hurts["attacker_steamid"] == sid) & p.hurts["enemy_dmg"]]["eff_dmg"].sum()
-        kast = 0
-        for rn in played:
-            k = (kills["round"] == rn).any()
-            a = (assists["round"] == rn).any()
-            dr = deaths[deaths["round"] == rn]
-            s = dr.empty
-            t = (not dr.empty) and bool(dr.iloc[0]["traded"])
-            kast += int(k or a or s or t)
-        ok = p.deaths[p.deaths["enemy_kill"] & ~p.deaths["after_end"]].drop_duplicates("round")
-        op_w = int((ok["attacker_steamid"] == sid).sum())
-        op_l = int((ok["user_steamid"] == sid).sum())
-        my_util = util[util["steamid"] == sid]
-        flashes = p.utility[(p.utility["steamid"] == sid) & (p.utility["type"] == "flash")]
-        bl = p.blinds[p.blinds["attacker_steamid"] == sid]
-        enemy_blind = bl[bl["user_side"] != bl["attacker_side"]]["blind_duration"].sum()
-        team_blind = bl[(bl["user_side"] == bl["attacker_side"]) & (bl["user_steamid"] != sid)]["blind_duration"].sum()
-        first_eng = p.hurts[((p.hurts["attacker_steamid"] == sid) | (p.hurts["user_steamid"] == sid)) & p.hurts["enemy_dmg"]
-                            & ~p.hurts["after_end"]].drop_duplicates("round")["t"]
-        real_deaths = deaths[~deaths["after_end"]]
-        my_sides = p.teams[p.teams["steamid"] == sid].set_index("round")["side"]
-        early = real_deaths[real_deaths["t"] <= p.cfg["early_death_s"]]
-        early_side = early["round"].map(my_sides)
-        firsts = p.deaths[p.deaths["enemy_kill"] & ~p.deaths["after_end"]].sort_values("tick").drop_duplicates(["round", "user_side"])
-        enemy_deaths = deaths[deaths["enemy_kill"] & ~deaths["after_end"]]
+        kills = kills_by.get(sid, empty_df)
+        deaths = deaths_by.get(sid, empty_df)
+        assists = assists_by.get(sid, empty_df)
+        dmg = float(dmg_by.get(sid, 0.0))
+
+        k_rnds = set(kills["round"].tolist()) if len(kills) else set()
+        a_rnds = set(assists["round"].tolist()) if len(assists) else set()
+        d_traded = {}
+        if len(deaths):
+            for rn_d, tr_d in zip(deaths["round"], deaths["traded"]):
+                d_traded.setdefault(rn_d, bool(tr_d))
+        kast = sum(1 for rn in played if (rn in k_rnds) or (rn in a_rnds) or (rn not in d_traded) or d_traded[rn])
+
+        op_w = int(ok_att.get(sid, 0))
+        op_l = int(ok_vic.get(sid, 0))
+        my_util = util_by.get(sid, empty_df)
+        n_flashes = int(flashes_cnt.get(sid, 0))
+        bl = blinds_by.get(sid, empty_df)
+        enemy_blind = float(bl[bl["user_side"] != bl["attacker_side"]]["blind_duration"].sum()) if len(bl) else 0.0
+        team_blind = float(bl[(bl["user_side"] == bl["attacker_side"]) & (bl["user_steamid"] != sid)]["blind_duration"].sum()) if len(bl) else 0.0
+
+        fe_vals = [first_eng_map[(sid, int(rn))] for rn in played if (sid, int(rn)) in first_eng_map]
+        first_eng_mean = float(np.mean(fe_vals)) if fe_vals else None
+
+        real_deaths = deaths[~deaths["after_end"]] if len(deaths) else empty_df
+        early = real_deaths[real_deaths["t"] <= p.cfg["early_death_s"]] if len(real_deaths) else empty_df
+        early_side = early["round"].map(my_sides) if len(early) else pd.Series(dtype=object)
+        enemy_deaths = deaths[deaths["enemy_kill"] & ~deaths["after_end"]] if len(deaths) else empty_df
         won_rounds = sum(1 for rn in played if rounds_winner.get(rn) == my_sides.get(rn))
-        hs = kills["headshot"].fillna(False).astype(bool).sum() if len(kills) else 0
+        hs = int(kills["headshot"].fillna(False).astype(bool).sum()) if len(kills) else 0
+        k_per_rnd = kills.groupby("round").size() if len(kills) else pd.Series(dtype=int)
+        my_cl = cl_by.get(sid, empty_df)
         rows.append({
             "steamid": sid, "name": name, "rounds": n,
             "kills": len(kills), "deaths": len(deaths), "assists": len(assists),
@@ -340,25 +407,26 @@ def player_stats(p: Prepared) -> pd.DataFrame:
             "kast": round(100 * kast / n, 1),
             "hs_pct": round(100 * hs / len(kills), 1) if len(kills) else 0.0,
             "opening_kills": op_w, "opening_deaths": op_l,
-            "traded_deaths": int(deaths["traded"].sum()),
-            "avg_death_time": _r(real_deaths["t"].mean()),
-            "first_engagement_avg_time": _r(first_eng.mean()),
+            "traded_deaths": int(deaths["traded"].sum()) if len(deaths) else 0,
+            "avg_death_time": _r(real_deaths["t"].mean()) if len(real_deaths) else None,
+            "first_engagement_avg_time": _r(first_eng_mean),
             "utility_thrown": len(my_util),
             "utility_timing_score": int(round(100 * my_util["on_time"].mean())) if len(my_util) else None,
-            "flashes_thrown": len(flashes),
-            "enemy_blind_s_per_flash": round(enemy_blind / len(flashes), 2) if len(flashes) else None,
+            "flashes_thrown": n_flashes,
+            "enemy_blind_s_per_flash": round(enemy_blind / n_flashes, 2) if n_flashes else None,
             "team_blind_s": round(team_blind, 1),
             "rounds_t": int((my_sides == "T").sum()), "rounds_ct": int((my_sides == "CT").sum()),
-            "early_deaths_t": int((early_side == "T").sum()), "early_deaths_ct": int((early_side == "CT").sum()),
-            "first_deaths": int((firsts["user_steamid"] == sid).sum()),
-            "untraded_rate": round(1 - enemy_deaths["traded"].mean(), 3) if len(enemy_deaths) else None,
+            "early_deaths_t": int((early_side == "T").sum()) if len(early_side) else 0,
+            "early_deaths_ct": int((early_side == "CT").sum()) if len(early_side) else 0,
+            "first_deaths": int(firsts_cnt.get(sid, 0)),
+            "untraded_rate": round(1 - float(enemy_deaths["traded"].mean()), 3) if len(enemy_deaths) else None,
             "rounds_won": won_rounds,
             "rating": hltv_rating(len(kills), len(deaths), len(assists), 100 * kast / n, dmg / n, n),
             "kpr": round(len(kills) / n, 2),
-            "multi_kills_3plus": int((kills.groupby("round").size() >= 3).sum()) if len(kills) else 0,
-            "aces": int((kills.groupby("round").size() >= 5).sum()) if len(kills) else 0,
-            "clutches_attempted": int((cl["steamid"] == sid).sum()),
-            "clutches_won": int(((cl["steamid"] == sid) & cl["won"]).sum()),
+            "multi_kills_3plus": int((k_per_rnd >= 3).sum()) if len(k_per_rnd) else 0,
+            "aces": int((k_per_rnd >= 5).sum()) if len(k_per_rnd) else 0,
+            "clutches_attempted": len(my_cl),
+            "clutches_won": int(my_cl["won"].sum()) if len(my_cl) else 0,
             "match_result": "win" if won_rounds * 2 > n else "loss" if won_rounds * 2 < n else "draw",
         })
     return pd.DataFrame(rows).sort_values(["rating", "adr"], ascending=False).reset_index(drop=True) if rows else pd.DataFrame()
@@ -444,6 +512,9 @@ def death_context(p: Prepared) -> pd.DataFrame:
     reloads = assign_rounds(p.data.event("weapon_reload"), p.rounds, tr)
     fires = assign_rounds(p.data.event("weapon_fire"), p.rounds, tr)
     blinds = p.blinds
+    reloads_by = {s: g["tick"].to_numpy() for s, g in reloads.groupby("user_steamid", sort=False)} if len(reloads) and "user_steamid" in reloads else {}
+    fires_by = {s: g["tick"].to_numpy() for s, g in fires.groupby("user_steamid", sort=False)} if len(fires) and "user_steamid" in fires else {}
+    blinds_by = {s: g for s, g in blinds.groupby("user_steamid", sort=False)} if len(blinds) else {}
 
     rows = []
     for _, x in d.iterrows():
@@ -458,16 +529,17 @@ def death_context(p: Prepared) -> pd.DataFrame:
         elif wc == "c4":
             tags.append("bomb_out")
         sid, tk = x["user_steamid"], x["tick"]
-        if len(reloads) and "user_steamid" in reloads:
-            rl = reloads[(reloads["user_steamid"] == sid) & (reloads["tick"] <= tk) & (reloads["tick"] >= tk - 3 * tr)]
-            if len(rl):
-                last_rl = rl["tick"].max()
-                shot_after = fires[(fires["user_steamid"] == sid) & (fires["tick"] > last_rl) & (fires["tick"] <= tk)] if len(fires) else []
-                if len(shot_after) == 0:
+        rl_t = reloads_by.get(sid)
+        if rl_t is not None:
+            cand = rl_t[(rl_t <= tk) & (rl_t >= tk - 3 * tr)]
+            if len(cand):
+                last_rl = int(cand.max())
+                fr_t = fires_by.get(sid)
+                if fr_t is None or not ((fr_t > last_rl) & (fr_t <= tk)).any():
                     tags.append("reloading")
-        if len(blinds):
-            bl = blinds[(blinds["user_steamid"] == sid) & (blinds["tick"] <= tk)
-                        & (blinds["tick"] + blinds["blind_duration"] * tr >= tk) & (blinds["blind_duration"] > 0.7)]
+        bl_s = blinds_by.get(sid)
+        if bl_s is not None and len(bl_s):
+            bl = bl_s[(bl_s["tick"] <= tk) & (bl_s["tick"] + bl_s["blind_duration"] * tr >= tk) & (bl_s["blind_duration"] > 0.7)]
             if len(bl):
                 tags.append("flashed" if (bl["attacker_side"] != bl["user_side"]).any() else "teamflashed")
         if x["v_is_airborne"] is True or x["v_is_airborne"] == 1:

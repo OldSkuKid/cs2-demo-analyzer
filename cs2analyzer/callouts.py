@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 # place -> (en, zh, zh hint where it is)
@@ -55,7 +56,7 @@ CALLOUTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "PalaceInterior": ("Palace", "A 二樓", "宮殿"),
         "Scaffolding": ("Scaffolding", "腳手架", "A 二樓出口下、A 包點旁"),
         "Stairs": ("Stairs", "跳台", "A 包點旁上拱門的樓梯"),
-        "Jungle": ("Jungle", "Jungle", "跳台旁、警亭一帶"),
+        "Jungle": ("Jungle", "Jungle（長槍位）", "跳台旁、拱門與警亭之間"),
         "Connector": ("Connector", "拱門", "中路與 A 之間的連接"),
         "SnipersNest": ("Window", "VIP", "中路警家側的狙擊窗"),
         "TopofMid": ("Top Mid", "中遠", "匪家這側的中路（草車）"),
@@ -90,7 +91,7 @@ CALLOUTS: dict[str, dict[str, tuple[str, str, str]]] = {
         "Silo": ("Silo", "水塔", "外場匪家側的筒倉"),
         "Roof": ("Roof", "屋頂", "外場上方的屋頂"),
         "Garage": ("Garage", "大倉", "外場警家側的車庫"),
-        "Mini": ("Mini", "Mini", "外場警家側的小角落"),
+        "Mini": ("Mini / Main", "正門", "外場通往 A 包點的捲門"),
         "Tunnels": ("Tunnels", "地道", "外場旁的地道"),
         "Admin": ("Admin", "管理室", "警家往 B 斜坡的房間"),
         "Catwalk": ("Catwalk", "走道", "A 包點上方警家側"),
@@ -201,6 +202,16 @@ def name(map_name: str | None, place: str | None, lang: str = "zh") -> str | Non
         return place
     e = _entry(map_name, place)
     return (e["zh"] if lang == "zh" else e["en"]) if e else place
+
+
+_PLACE_RE = re.compile(r"\[\[place:([^\]]+)\]\]")
+
+
+def render_text(map_name: str | None, text: str | None, lang: str = "zh") -> str | None:
+    """Resolve `[[place:RAW]]` tokens in stored insight text using current callouts."""
+    if not text or "[[place:" not in text:
+        return text
+    return _PLACE_RE.sub(lambda m: name(map_name, m.group(1), lang) or m.group(1), text)
 
 
 def set_name(map_name: str, place: str, zh: str | None) -> None:

@@ -114,6 +114,8 @@ input, select { background: var(--panel2); border: 1px solid var(--line); color:
 .rp .side { display: flex; flex-direction: column; gap: 10px; max-height: 720px; overflow: auto; }
 .pl { display: flex; align-items: center; gap: 8px; font-size: .82rem; padding: 4px 8px; border-radius: 8px; background: var(--panel2); }
 .pl.dead { opacity: .4; text-decoration: line-through; }
+.pl-hud { padding: 5px 8px; border-radius: 8px; background: var(--panel2); font-size: .78rem; margin-bottom: 5px; }
+.pl-hud.dead { opacity: .4; }
 .hpbar { flex: 1; height: 5px; border-radius: 3px; background: #1d2534; overflow: hidden; } .hpbar > div { height: 100%; }
 input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; }
 .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; }

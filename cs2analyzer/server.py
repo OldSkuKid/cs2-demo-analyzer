@@ -18,10 +18,11 @@ from pydantic import BaseModel
 from . import __version__, history, maps
 from .analysis import prepare
 from .importer import Importer
-from .library import default_demo_dir, list_demos, load_cached, load_settings, save_settings
+from .library import (default_demo_dir, list_demos, load_cached, load_report_cache, load_settings,
+                      prune_old_cache, save_report_cache, save_settings)
 from .loader import load_demo
 from .overview import player_overview
-from .report import analyze
+from .report import analyze, build_base_report, materialize_report
 
 WEB_DIR = Path(__file__).with_name("web")
 ICONS = json.loads((Path(__file__).with_name("assets") / "game_icons.json").read_text(encoding="utf-8"))
@@ -59,6 +60,7 @@ def settings():
     s = load_settings()
     s.setdefault("demo_dir", default_demo_dir())
     s.setdefault("my_name", "")
+    s.setdefault("my_steamid", "")
     s.setdefault("lang", "zh")
     return s
 
@@ -88,16 +90,23 @@ def _prepared(path: str):
 class SettingsIn(BaseModel):
     demo_dir: str | None = None
     my_name: str | None = None
+    my_steamid: str | None = None
     lang: str | None = None
 
 
 @app.get("/api/state")
 def state():
     s = settings()
-    me = history.find_steamid(db, s["my_name"])
+    me = (s.get("my_steamid") or "").strip() or history.find_steamid(db, s["my_name"])
+    me_name = None
+    if me:
+        r = db.q("""SELECT arg_max(pm.name, m.played_at) AS name FROM player_matches pm
+                    JOIN matches m USING (match_id) WHERE pm.steamid = ?""", [me])
+        if len(r) and pd.notna(r["name"][0]):
+            me_name = str(r["name"][0])
     n = int(db.q("SELECT COUNT(*) n FROM matches")["n"][0])
-    return J({"version": __version__, "settings": s, "me": me, "matches": n, "import": importer.status(),
-              "assets": maps.asset_status()})
+    return J({"version": __version__, "settings": s, "me": me, "me_name": me_name, "matches": n,
+              "import": importer.status(), "assets": maps.asset_status()})
 
 
 @app.post("/api/settings")
@@ -160,6 +169,24 @@ def playbook_ep(steamid: str, map: str, side: str = "T", last: int | None = None
     return J(habits.playbook(db, steamid, map, side, last))
 
 
+@app.get("/api/utility/{steamid}")
+def utility_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
+    from . import utility
+    return J(utility.utility_summary(db, steamid, _ms(maps_), last))
+
+
+@app.get("/api/synergy/{steamid}")
+def synergy_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
+    from . import synergy
+    return J(synergy.synergy_report(db, steamid, _ms(maps_), last))
+
+
+@app.get("/api/economy/{steamid}")
+def economy_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
+    from . import economy
+    return J(economy.economy_report(db, steamid, _ms(maps_), last))
+
+
 @app.get("/api/history/{steamid}")
 def player_hist(steamid: str):
     h = history.player_history(db, steamid)
@@ -196,8 +223,9 @@ _reports: OrderedDict = OrderedDict()
 
 @app.get("/api/match/{match_id}")
 def match(match_id: str, player: str | None = None):
-    # a match report only changes when the history does (its baseline compares with your other matches)
-    key = (match_id, player, int(db.q("SELECT count(*) AS n FROM matches")["n"].iloc[0]))
+    # a match report only changes when the history does (including re-imported partial matches)
+    st = db.q("SELECT count(*) AS n, MAX(added_at) AS ts FROM matches").iloc[0]
+    key = (match_id, player, int(st["n"]), str(st["ts"]))
     with _cache_lock:
         body = _reports.get(key)
         if body is not None:
@@ -213,23 +241,38 @@ def match(match_id: str, player: str | None = None):
 
 def _match_report(match_id: str, player: str | None):
     row = _match_row(match_id)
-    data, p = _prepared(row["path"])
-    rep = analyze(data, player=player, prepared=p) if player else analyze(data, prepared=p)
+    base = load_report_cache(match_id)
+    if base is None:
+        data, p = _prepared(row["path"])
+        from .aim import match_aim
+        from .economy import round_impacts
+        from .playbook import utility_throws
+        from .utility import enrich_utility_throws
+        try:
+            aim_cache = match_aim(p)
+        except Exception:
+            aim_cache = None
+        try:
+            ut = enrich_utility_throws(p, utility_throws(p))
+        except Exception:
+            ut = None
+        try:
+            imp = round_impacts(p)
+        except Exception:
+            imp = None
+        base = build_base_report(p, aim_cache=aim_cache, ut_df=ut, impacts_df=imp)
+        save_report_cache(match_id, base)
+    try:
+        rep = materialize_report(base, player=player)
+    except ValueError:
+        rep = materialize_report(base, player=None)
     if player and rep.get("player_focus_steamid"):
         rep["baseline"] = history.baseline(db, rep["player_focus_steamid"], exclude_match=match_id)
     rep["match_id"] = match_id
     rep["played_at"] = str(row["played_at"])
     if rep.get("player_focus_steamid"):
-        from .aim import player_summary
-        try:
-            rep["aim"] = player_summary(p, rep["player_focus_steamid"])
-        except Exception as e:
-            rep["aim"] = {"error": str(e)}
-    if rep.get("player_focus_steamid"):
         from .habits import coach
         rep["coach"] = coach(rep)
-    first = p.teams[p.teams["round"] == p.teams["round"].min()]
-    rep["start_side"] = dict(zip(first["steamid"], first["side"]))
     return J(rep)
 
 
@@ -251,10 +294,27 @@ def replay(match_id: str, rnd: int):
     plist = [{"steamid": s, "name": n, "side": sd} for s, n, sd in zip(team["steamid"], team["name"], team["side"])]
     idx = {t: i for i, t in enumerate(ticks)}
     tracks = {}
+    has_hud = "armor" in sub.columns
+    has_fl = "flash_duration" in sub.columns
+    has_util = "util" in sub.columns
     for sid, g in sub.groupby("steamid"):
-        arr = [[None] * 6 for _ in ticks]
-        for t, x, y, yaw, hp, alive, w in zip(g["tick"], g["X"], g["Y"], g["yaw"], g["health"], g["is_alive"], g["weapon"]):
-            arr[idx[t]] = [round(float(x), 1), round(float(y), 1), round(float(yaw)), int(hp), bool(alive), str(w)]
+        arr = [[None] * 12 for _ in ticks]
+        arm_s = g["armor"] if has_hud else [0] * len(g)
+        hlm_s = g["helmet"] if has_hud else [False] * len(g)
+        def_s = g["defuser"] if has_hud else [False] * len(g)
+        bal_s = g["balance"] if has_hud else [0] * len(g)
+        fl_s = g["flash_duration"] if has_fl else [0.0] * len(g)
+        ut_s = g["util"] if has_util else [""] * len(g)
+        for t, x, y, yaw, hp, alive, w, arm, hlm, dfu, bal, fls, utl in zip(
+            g["tick"], g["X"], g["Y"], g["yaw"], g["health"], g["is_alive"], g["weapon"],
+            arm_s, hlm_s, def_s, bal_s, fl_s, ut_s,
+        ):
+            arr[idx[t]] = [
+                round(float(x), 1), round(float(y), 1), round(float(yaw)),
+                int(hp), bool(alive), str(w),
+                int(arm), bool(hlm), bool(dfu), int(bal),
+                round(float(fls), 2), str(utl or ""),
+            ]
         tracks[sid] = arr
     fe = int(r["freeze_end_tick"])
 
@@ -265,10 +325,18 @@ def replay(match_id: str, rnd: int):
               "victim": k["user_name"], "victim_steamid": k["user_steamid"], "weapon": k["weapon"],
               "headshot": bool(k["headshot"]) if pd.notna(k["headshot"]) else False,
               "x": k.get("user_X"), "y": k.get("user_Y"), "kx": k.get("attacker_X"), "ky": k.get("attacker_Y"),
-              "killer_side": k["attacker_side"], "victim_side": k["user_side"]} for _, k in dd.iterrows()]
+              "killer_side": k["attacker_side"], "victim_side": k["user_side"],
+              "killer_place": k.get("attacker_last_place_name"), "victim_place": k.get("user_last_place_name")}
+             for _, k in dd.iterrows()]
     nades = []
     dur = {"smoke": 18, "molotov": 7, "flash": 0.6, "he": 0.6, "decoy": 3}
-    from .rounds import assign_rounds
+    exp_maps = {}
+    for ev_exp, typ in (("smokegrenade_expired", "smoke"), ("inferno_expire", "molotov")):
+        ee = data.event(ev_exp)
+        if ee is not None and len(ee) and "entityid" in ee.columns:
+            ee = ee[(ee["tick"] >= t0) & (ee["tick"] <= r["window_end_tick"] + int(20 * tr))]
+            exp_maps[typ] = {int(re_["entityid"]): int(re_["tick"])
+                             for _, re_ in ee.iterrows() if pd.notna(re_.get("entityid"))}
     for ev, typ in (("smokegrenade_detonate", "smoke"), ("inferno_startburn", "molotov"), ("flashbang_detonate", "flash"),
                     ("hegrenade_detonate", "he")):
         e = data.event(ev)
@@ -276,8 +344,11 @@ def replay(match_id: str, rnd: int):
             continue
         e = e[(e["tick"] >= t0) & (e["tick"] <= t1)]
         for _, g in e.iterrows():
+            ent = g.get("entityid")
+            exp_tk = exp_maps.get(typ, {}).get(int(ent)) if ent is not None and pd.notna(ent) else None
+            until = tsec(exp_tk) if (exp_tk is not None and exp_tk >= g["tick"]) else tsec(g["tick"] + dur[typ] * tr)
             nades.append({"type": typ, "t": tsec(g["tick"]), "tick": int(g["tick"]), "x": float(g["x"]), "y": float(g["y"]),
-                          "until": tsec(g["tick"] + dur[typ] * tr), "thrower": g.get("user_name")})
+                          "until": until, "thrower": g.get("user_name")})
     pl = p.plants[p.plants["round"] == rnd]
     bomb = None
     if len(pl):
@@ -372,6 +443,7 @@ if WEB_DIR.exists():
 
 @app.on_event("startup")
 def _startup():
+    prune_old_cache()
     maps.ensure_assets_async()
     importer.start(settings()["demo_dir"])
 

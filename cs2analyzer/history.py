@@ -52,14 +52,20 @@ BULLET_DB_COLS = ["round", "steamid", "weapon", "wclass", "burst", "idx", "dist"
                   "speed_ratio", "moving", "airborne", "ducking"]
 BURST_DB_COLS = ["round", "t", "steamid", "weapon", "wclass", "burst", "target", "dist", "shots", "hits", "first_hit_n",
                  "killed", "shots_to_kill", "hs_kill", "died", "first_speed_ratio", "first_moving", "first_airborne",
-                 "spray_moving", "crouch_spray", "stop_ms", "peek", "reversals", "pre_max_ratio", "pre_path"]
+                 "spray_moving", "crouch_spray", "stop_ms", "peek", "reversals", "pre_max_ratio", "pre_path",
+                 "ttd_ms", "pre_aim_deg", "first_err_deg"]
 POS_COLS = ["round", "t", "steamid", "side", "x", "y", "place"]
 PR_COLS = ["round", "steamid", "side", "won", "kills", "died", "death_t", "opening", "first_contact", "role", "buy", "planted",
            "pp_place", "pp_dist", "rot_t", "rot_dur", "place_10", "place_20", "place_30"]
-UTIL_COLS = ["round", "steamid", "side", "type", "t", "land_t", "throw_place", "x", "y", "place"]
-SCHEMA_VERSION = "3"
+UTIL_COLS = ["round", "steamid", "side", "type", "t", "land_t", "throw_place", "x", "y", "place",
+             "on_time", "enemies_blinded", "enemy_blind_s", "teammates_blinded", "team_blind_s",
+             "flash_assists", "enemy_dmg", "team_dmg", "kills", "duration_s", "wasted"]
+IMPACT_COLS = ["round", "t", "killer_steamid", "killer_side", "victim_steamid", "victim_side",
+               "t_alive_before", "ct_alive_before", "planted", "p_before", "p_after", "delta_pct",
+               "buy_killer", "buy_victim"]
+SCHEMA_VERSION = "4"
 DATA_TABLES = ["matches", "player_matches", "insights", "deaths", "kills", "shots", "bullets", "bursts", "movement",
-               "positions", "player_rounds", "utility"]
+               "positions", "player_rounds", "utility", "round_impacts"]
 SHOT_COLS = ["steamid", "wclass", "shots", "first_shots", "first_moving", "first_airborne", "first_hits"]
 
 
@@ -68,7 +74,7 @@ def _schema() -> str:
     return f"""
     CREATE TABLE IF NOT EXISTS matches (match_id VARCHAR PRIMARY KEY, path VARCHAR, file_name VARCHAR,
         played_at TIMESTAMP, map VARCHAR, source VARCHAR, rounds INTEGER, wins_t INTEGER, wins_ct INTEGER,
-        analyzer_version VARCHAR, added_at TIMESTAMP);
+        analyzer_version VARCHAR, added_at TIMESTAMP, file_size BIGINT);
     CREATE TABLE IF NOT EXISTS player_matches (match_id VARCHAR, steamid VARCHAR, name VARCHAR, {pm});
     CREATE TABLE IF NOT EXISTS insights (match_id VARCHAR, steamid VARCHAR, key VARCHAR, type VARCHAR, severity VARCHAR,
         message VARCHAR, message_zh VARCHAR, rounds VARCHAR);
@@ -89,7 +95,8 @@ def _schema() -> str:
         weapon VARCHAR, wclass VARCHAR, burst INTEGER, target VARCHAR, dist DOUBLE, shots INTEGER, hits INTEGER,
         first_hit_n INTEGER, killed BOOLEAN, shots_to_kill INTEGER, hs_kill BOOLEAN, died BOOLEAN, first_speed_ratio DOUBLE,
         first_moving BOOLEAN, first_airborne BOOLEAN, spray_moving DOUBLE, crouch_spray BOOLEAN, stop_ms DOUBLE,
-        peek VARCHAR, reversals INTEGER, pre_max_ratio DOUBLE, pre_path DOUBLE);
+        peek VARCHAR, reversals INTEGER, pre_max_ratio DOUBLE, pre_path DOUBLE,
+        ttd_ms DOUBLE, pre_aim_deg DOUBLE, first_err_deg DOUBLE);
     CREATE TABLE IF NOT EXISTS movement (match_id VARCHAR, steamid VARCHAR, footsteps INTEGER, jumps INTEGER);
     CREATE TABLE IF NOT EXISTS positions (match_id VARCHAR, map VARCHAR, "round" INTEGER, t INTEGER, steamid VARCHAR,
         side VARCHAR, x REAL, y REAL, place VARCHAR);
@@ -98,7 +105,13 @@ def _schema() -> str:
         buy VARCHAR, planted BOOLEAN, pp_place VARCHAR, pp_dist DOUBLE, rot_t DOUBLE, rot_dur DOUBLE,
         place_10 VARCHAR, place_20 VARCHAR, place_30 VARCHAR);
     CREATE TABLE IF NOT EXISTS utility (match_id VARCHAR, map VARCHAR, "round" INTEGER, steamid VARCHAR, side VARCHAR,
-        type VARCHAR, t DOUBLE, land_t DOUBLE, throw_place VARCHAR, x DOUBLE, y DOUBLE, place VARCHAR);
+        type VARCHAR, t DOUBLE, land_t DOUBLE, throw_place VARCHAR, x DOUBLE, y DOUBLE, place VARCHAR,
+        on_time BOOLEAN, enemies_blinded INTEGER, enemy_blind_s DOUBLE, teammates_blinded INTEGER, team_blind_s DOUBLE,
+        flash_assists INTEGER, enemy_dmg INTEGER, team_dmg INTEGER, kills INTEGER, duration_s DOUBLE, wasted BOOLEAN);
+    CREATE TABLE IF NOT EXISTS round_impacts (match_id VARCHAR, map VARCHAR, "round" INTEGER, t DOUBLE,
+        killer_steamid VARCHAR, killer_side VARCHAR, victim_steamid VARCHAR, victim_side VARCHAR,
+        t_alive_before INTEGER, ct_alive_before INTEGER, planted BOOLEAN, p_before DOUBLE, p_after DOUBLE,
+        delta_pct DOUBLE, buy_killer VARCHAR, buy_victim VARCHAR);
     CREATE TABLE IF NOT EXISTS meta (k VARCHAR PRIMARY KEY, v VARCHAR);
     CREATE TABLE IF NOT EXISTS tracked (steamid VARCHAR PRIMARY KEY, label VARCHAR, note VARCHAR, added_at TIMESTAMP);
     """
@@ -156,8 +169,7 @@ def connect(path=None) -> DB:
 
 
 def match_id_for(path) -> str:
-    p = Path(path)
-    return f"{p.stem}_{p.stat().st_size}"
+    return Path(path).stem
 
 
 def played_at(path) -> str:
@@ -178,27 +190,62 @@ def has_match(db: DB, match_id: str) -> bool:
     return len(r) > 0 and r["analyzer_version"][0] == __version__
 
 
+def known_match_sizes(db: DB) -> dict[str, int]:
+    r = db.q("SELECT match_id, file_size FROM matches WHERE analyzer_version = ?", [__version__])
+    return {m: int(s or 0) for m, s in zip(r["match_id"], r["file_size"])}
+
+
 def known_match_ids(db: DB) -> set:
-    return set(db.q("SELECT match_id FROM matches WHERE analyzer_version = ?", [__version__])["match_id"])
+    return set(known_match_sizes(db))
 
 
 def save_match(db: DB, path, data, prepared=None) -> str:
     """Analyze every player of a parsed demo and store results + contexts."""
     from .aim import match_aim
     from .analysis import death_context, kill_context, player_stats, prepare, shooting_summary
+    from .economy import round_impacts
     from .insights import generate_insights
+    from .library import save_report_cache
+    from .report import build_base_report
+    from .utility import enrich_utility_throws
 
-    mid = match_id_for(path)
+    p_path = Path(path)
+    mid = match_id_for(p_path)
+    fsize = p_path.stat().st_size if p_path.exists() else 0
     p = prepared or prepare(data)
     stats = player_stats(p)
     dc, kc, sh = death_context(p), kill_context(p), shooting_summary(p)
+    try:
+        aim_cache = match_aim(p)
+        bl, bu, mv = aim_cache
+    except Exception:
+        aim_cache = None
+        bl = bu = mv = pd.DataFrame()
+    try:
+        from .playbook import player_rounds, positions, utility_throws
+        pos = positions(p)
+        prs = player_rounds(p, pos)
+    except Exception as e:
+        pos = prs = pd.DataFrame()
+        data.warnings.append(f"playbook data unavailable ({e})")
+    try:
+        from .playbook import utility_throws
+        ut = enrich_utility_throws(p, utility_throws(p))
+    except Exception as e:
+        ut = pd.DataFrame()
+        data.warnings.append(f"utility data unavailable ({e})")
+    try:
+        imp = round_impacts(p)
+    except Exception:
+        imp = pd.DataFrame()
+
     with _LOCK:
         for t in DATA_TABLES:
             db.x(f"DELETE FROM {t} WHERE match_id = ?", [mid])
-        db.x("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?,?,?,?)", [
-            mid, str(path), Path(path).name, played_at(path), data.map_name, data.source, int(len(p.rounds)),
+        db.x("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
+            mid, str(path), p_path.name, played_at(path), data.map_name, data.source, int(len(p.rounds)),
             int((p.rounds["winner"] == "T").sum()), int((p.rounds["winner"] == "CT").sum()), __version__,
-            datetime.now().isoformat(timespec="seconds")])
+            datetime.now().isoformat(timespec="seconds"), fsize])
         if not stats.empty:
             st = stats.copy()
             st.insert(0, "match_id", mid)
@@ -208,7 +255,7 @@ def save_match(db: DB, path, data, prepared=None) -> str:
             db.insert_df("player_matches", st, ["match_id", "steamid", "name"] + PM_COLS)
             rows = []
             for sid in st["steamid"]:
-                for ins in generate_insights(p, sid):
+                for ins in generate_insights(p, sid, raw_places=True):
                     rows.append({"match_id": mid, "steamid": sid, "key": ins.get("key", ins["type"]), "type": ins["type"],
                                  "severity": ins["severity"], "message": ins["message"],
                                  "message_zh": ins.get("message_zh"), "rounds": json.dumps(ins["rounds"])})
@@ -233,10 +280,6 @@ def save_match(db: DB, path, data, prepared=None) -> str:
             sh = sh.copy()
             sh.insert(0, "match_id", mid)
             db.insert_df("shots", sh, ["match_id"] + SHOT_COLS)
-        try:
-            bl, bu, mv = match_aim(p)
-        except Exception:
-            bl = bu = mv = pd.DataFrame()
         for name, df, cols in (("bullets", bl, BULLET_DB_COLS), ("bursts", bu, BURST_DB_COLS)):
             if len(df):
                 df = df.copy()
@@ -245,16 +288,22 @@ def save_match(db: DB, path, data, prepared=None) -> str:
                 for c in ("first_hit_n", "shots_to_kill", "reversals"):
                     if c in df:
                         df[c] = pd.to_numeric(df[c], errors="coerce").astype("Int64")
+                for c in ("ttd_ms", "pre_aim_deg", "first_err_deg"):
+                    if c in df:
+                        df[c] = pd.to_numeric(df[c], errors="coerce")
                 db.insert_df(name, df, ["match_id", "map"] + cols)
-        try:
-            from .playbook import player_rounds, positions, utility_throws
-            pos = positions(p)
-            prs = player_rounds(p, pos)
-            ut = utility_throws(p)
-        except Exception as e:
-            pos = prs = ut = pd.DataFrame()
-            data.warnings.append(f"playbook data unavailable ({e})")
-        for name, df, cols in (("positions", pos, POS_COLS), ("player_rounds", prs, PR_COLS), ("utility", ut, UTIL_COLS)):
+        if len(ut):
+            ut = ut.copy()
+            for c in ("enemies_blinded", "teammates_blinded", "flash_assists", "enemy_dmg", "team_dmg", "kills"):
+                if c in ut:
+                    ut[c] = pd.to_numeric(ut[c], errors="coerce").fillna(0).astype("Int64")
+            if "duration_s" in ut:
+                ut["duration_s"] = pd.to_numeric(ut["duration_s"], errors="coerce")
+            for c in ("on_time", "wasted"):
+                if c in ut:
+                    ut[c] = ut[c].fillna(False).astype(bool)
+        for name, df, cols in (("positions", pos, POS_COLS), ("player_rounds", prs, PR_COLS),
+                               ("utility", ut, UTIL_COLS), ("round_impacts", imp, IMPACT_COLS)):
             if len(df):
                 df = df.copy()
                 df.insert(0, "map", data.map_name)
@@ -264,6 +313,11 @@ def save_match(db: DB, path, data, prepared=None) -> str:
             mv = mv.copy()
             mv.insert(0, "match_id", mid)
             db.insert_df("movement", mv, ["match_id", "steamid", "footsteps", "jumps"])
+    try:
+        base = build_base_report(p, stats=stats, aim_cache=aim_cache, ut_df=ut, impacts_df=imp)
+        save_report_cache(mid, base)
+    except Exception:
+        pass
     return mid
 
 
@@ -305,6 +359,8 @@ def player_history(db: DB, steamid: str) -> pd.DataFrame:
 
 
 def recurring_insights(db: DB, steamid: str, match_ids=None) -> pd.DataFrame:
+    from .callouts import render_text
+
     df = db.q("""SELECT i.key, i.type, i.severity, i.message, COALESCE(i.message_zh, i.message) AS message_zh,
                         m.played_at, m.map, i.match_id
                  FROM insights i JOIN matches m USING (match_id) WHERE i.steamid = ? ORDER BY m.played_at DESC""", [steamid])
@@ -318,6 +374,8 @@ def recurring_insights(db: DB, steamid: str, match_ids=None) -> pd.DataFrame:
         type=("type", "first"), matches=("match_id", "nunique"), high=("severity", lambda s: int((s == "high").sum())),
         latest_message=("message", "first"), latest_message_zh=("message_zh", "first"), latest_map=("map", "first"),
         last_seen=("played_at", "first"), positive=("severity", lambda s: bool((s == "positive").all()))).reset_index()
+    g["latest_message"] = [render_text(mp, msg, "en") for mp, msg in zip(g["latest_map"], g["latest_message"])]
+    g["latest_message_zh"] = [render_text(mp, msg, "zh") for mp, msg in zip(g["latest_map"], g["latest_message_zh"])]
     g["share"] = (g["matches"] / max(total, 1)).round(2)
     g["total_matches"] = total
     return g.sort_values(["positive", "matches", "high"], ascending=[True, False, False]).reset_index(drop=True)
