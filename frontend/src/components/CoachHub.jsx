@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
-import MiniReplayModal from './MiniReplayModal'
-import { downloadPlayerCard } from './PlayerCardExport'
 import { fmt, mapName, Spinner } from './ui'
+
+const MiniReplayModal = lazy(() => import('./MiniReplayModal'))
 
 const PILLAR_ROUTE = {
   aim: ['mech', 'aim'],
@@ -17,7 +17,7 @@ const PILLAR_ROUTE = {
 
 export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI, ov, rat: ratProp }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
-  const [c, setC] = useState(null)
+  const [c, setC] = useState(() => (sid ? api.coach.peek(sid, maps, last) : null))
   const [openFix, setOpenFix] = useState(0)
   const [copied, setCopied] = useState(false)
   const [clipModal, setClipModal] = useState(null)
@@ -26,7 +26,13 @@ export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI, 
     if (!sid) return
     api.coach(sid, maps, last).then(setC).catch(() => setC({ matches: 0 }))
   }
-  useEffect(() => { setC(null); load() }, [sid, maps, last, tick])
+  useEffect(() => {
+    if (!sid) return
+    const cached = api.coach.peek(sid, maps, last)
+    if (cached) setC(cached)
+    else setC(null)
+    load()
+  }, [sid, maps, last, tick])
 
   if (!c) return <Spinner />
   if (!c.matches) return <div className="card muted">{t('No matches yet')}</div>
@@ -280,13 +286,15 @@ export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI, 
         <div className="muted" style={{ fontSize: '.84rem' }}>{t('coach_tools_hint')}</div>
         <div className="row wrap" style={{ gap: 8 }}>
           <button className="btn" onClick={() => onNavigate('tactics', 'cheat')}>{t('Pre-Queue Map Cheat Sheet')}</button>
-          <button className="btn" onClick={() => downloadPlayerCard(ov, ratProp || rat, lang)} disabled={!ov || !(ratProp || rat?.pillars)}>{t('Save Card PNG')}</button>
+          <button className="btn" onClick={() => import('./PlayerCardExport').then((m) => m.downloadPlayerCard(ov, ratProp || rat, lang))} disabled={!ov || !(ratProp || rat?.pillars)}>{t('Save Card PNG')}</button>
           <button className="btn" onClick={quickCopyDossier}>{t(copied ? 'Copied!' : 'Copy AI Coach Dossier')}</button>
           <button className="btn primary" onClick={onOpenAI}>{t('Open AI Coach')}</button>
         </div>
       </div>
       {clipModal && (
-        <MiniReplayModal clips={clipModal.clips} initialIdx={clipModal.idx} focus={sid} onClose={() => setClipModal(null)} />
+        <Suspense fallback={null}>
+          <MiniReplayModal clips={clipModal.clips} initialIdx={clipModal.idx} focus={sid} onClose={() => setClipModal(null)} />
+        </Suspense>
       )}
     </div>
   )

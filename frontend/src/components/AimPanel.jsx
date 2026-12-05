@@ -3,7 +3,7 @@ import { Bar as RBar, BarChart, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
 import SortTable from './SortTable'
-import { Bar, fmt, weaponName } from './ui'
+import { Bar, fmt, LazyDetails, weaponName } from './ui'
 
 const W = 70, H = 84   // game units shown around the target (x: -70..70, y: 0..84)
 const tip = { contentStyle: { background: '#121925', border: '1px solid #222c3f', borderRadius: 10 }, labelStyle: { color: '#e8ebf2' } }
@@ -244,12 +244,8 @@ export default function AimPanel({ aim: full, overall, openSection }) {
         </div>
       </div>
 
-      <details className="card" style={{ marginTop: 14 }} open={openSection === 'recoil'}>
-        <summary style={{ cursor: 'pointer', fontWeight: 750 }}>
-          <Icon name="bullets" color="var(--accent)" style={{ marginRight: 8 }} />
-          {t('Per-Weapon Spray Recoil Drift (Bullets 1–10)')}
-          {(full.recoil_drift || []).length > 0 && <span className="muted" style={{ fontSize: '.78rem', marginLeft: 8 }}>({full.recoil_drift.length} {t('weapons')})</span>}
-        </summary>
+      <LazyDetails open={openSection === 'recoil'} style={{ marginTop: 14 }}
+        summary={<><Icon name="bullets" color="var(--accent)" style={{ marginRight: 8 }} />{t('Per-Weapon Spray Recoil Drift (Bullets 1–10)')}{(full.recoil_drift || []).length > 0 && <span className="muted" style={{ fontSize: '.78rem', marginLeft: 8 }}>({full.recoil_drift.length} {t('weapons')})</span>}</>}>
         {!(full.recoil_drift || []).length ? (
           <div className="muted" style={{ marginTop: 10, fontSize: '.84rem' }}>{t('Spray at least 15 bullets on an automatic weapon to chart your median recoil path.')}</div>
         ) : (() => {
@@ -308,7 +304,7 @@ export default function AimPanel({ aim: full, overall, openSection }) {
             </div>
           )
         })()}
-      </details>
+      </LazyDetails>
     </div>
   )
 }

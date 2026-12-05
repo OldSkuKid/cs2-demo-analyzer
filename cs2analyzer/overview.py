@@ -137,8 +137,18 @@ def player_overview(db: DB, steamid: str, maps: list[str] | None = None, last_n:
     }
     trend = hist[["played_at", "map", "match_id", "rating", "adr", "kast", "match_result", "kills", "deaths"]].copy()
     trend["played_at"] = trend["played_at"].astype(str)
-    death_points = deaths[["map", "side", "x", "y", "killer_x", "killer_y", "t", "phase", "place", "tags", "match_id", "round"]] \
-        .dropna(subset=["x", "y"]).to_dict("records") if n_deaths else []
+    death_points = []
+    if n_deaths:
+        dp_df = deaths.dropna(subset=["x", "y"]).groupby("map", sort=False).tail(250)
+        for r_dp in dp_df.itertuples(index=False):
+            death_points.append({
+                "map": r_dp.map,
+                "side": r_dp.side,
+                "x": round(float(r_dp.x)),
+                "y": round(float(r_dp.y)),
+                "killer_x": None if pd.isna(r_dp.killer_x) else round(float(r_dp.killer_x)),
+                "killer_y": None if pd.isna(r_dp.killer_y) else round(float(r_dp.killer_y)),
+            })
     rec = recurring_problems(db, steamid, mids)
     ov = {
         "steamid": steamid, "name": hist["name"].iloc[-1], "totals": totals, "timing": timing, "kill_timing": k_timing,

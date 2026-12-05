@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__, history, maps
 from .analysis import prepare
@@ -43,6 +44,53 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="CS2 Demo Analyzer", version=__version__, lifespan=lifespan)
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+_api_cache: OrderedDict = OrderedDict()
+_api_cache_lock = threading.Lock()
+_inflight_locks: dict[tuple, threading.Lock] = {}
+
+
+def _cached(key: tuple, fn):
+    full = (id(db), getattr(db, "version", 0), *key)
+    with _api_cache_lock:
+        if full in _api_cache:
+            _api_cache.move_to_end(full)
+            return _api_cache[full]
+        lock = _inflight_locks.get(full)
+        if lock is None:
+            lock = threading.Lock()
+            _inflight_locks[full] = lock
+    with lock:
+        with _api_cache_lock:
+            if full in _api_cache:
+                _api_cache.move_to_end(full)
+                return _api_cache[full]
+        try:
+            val = fn()
+        except Exception:
+            with _api_cache_lock:
+                _inflight_locks.pop(full, None)
+            raise
+        with _api_cache_lock:
+            _api_cache[full] = val
+            _api_cache.move_to_end(full)
+            while len(_api_cache) > 128:
+                _api_cache.popitem(last=False)
+            _inflight_locks.pop(full, None)
+        return val
+
+
+def _get_ratings(steamid: str, ms, last: int | None):
+    from . import ratings
+    return _cached(("ratings", steamid, tuple(ms or ()), last), lambda: ratings.player_ratings(db, steamid, ms, last))
+
+
+def _get_coach(steamid: str, ms, last: int | None):
+    from . import coach
+    rat = _get_ratings(steamid, ms, last)
+    return _cached(("coach", steamid, tuple(ms or ()), last),
+                   lambda: coach.coach_hub(db, steamid, ms, last, precomputed_ratings=rat))
 
 
 def _clean(o):
@@ -159,7 +207,7 @@ def import_status():
 # ------------------------------------------------------------------ players / overview
 @app.get("/api/players")
 def players():
-    return J(history.players(db).to_dict("records"))
+    return J(_cached(("players",), lambda: history.players(db).to_dict("records")))
 
 
 class TrackIn(BaseModel):
@@ -175,8 +223,8 @@ def track(steamid: str, body: TrackIn):
 
 @app.get("/api/overview/{steamid}")
 def overview(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
-    ms = [m for m in (maps_ or "").split(",") if m] or None
-    return J(player_overview(db, steamid, ms, last))
+    ms = _ms(maps_)
+    return J(_cached(("overview", steamid, tuple(ms or ()), last), lambda: player_overview(db, steamid, ms, last)))
 
 
 def _ms(maps_):
@@ -186,57 +234,64 @@ def _ms(maps_):
 @app.get("/api/habits/{steamid}")
 def habits_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
     from . import habits
-    return J({"maps": habits.map_report(db, steamid, _ms(maps_), last)["maps"],
-              "engagements": habits.engagements(db, steamid, _ms(maps_), last),
-              "progress": habits.progress(db, steamid, _ms(maps_))})
+    ms = _ms(maps_)
+    return J(_cached(("habits", steamid, tuple(ms or ()), last), lambda: {
+        "maps": habits.map_report(db, steamid, ms, last)["maps"],
+        "engagements": habits.engagements(db, steamid, ms, last),
+        "progress": habits.progress(db, steamid, ms),
+    }))
 
 
 @app.get("/api/playbook/{steamid}")
 def playbook_ep(steamid: str, map: str, side: str = "T", last: int | None = None):
     from . import habits
-    return J(habits.playbook(db, steamid, map, side, last))
+    return J(_cached(("playbook", steamid, map, side, last), lambda: habits.playbook(db, steamid, map, side, last)))
 
 
 @app.get("/api/utility/{steamid}")
 def utility_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
     from . import utility
-    return J(utility.utility_summary(db, steamid, _ms(maps_), last))
+    ms = _ms(maps_)
+    return J(_cached(("utility", steamid, tuple(ms or ()), last), lambda: utility.utility_summary(db, steamid, ms, last)))
 
 
 @app.get("/api/synergy/{steamid}")
 def synergy_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
     from . import synergy
-    return J(synergy.synergy_report(db, steamid, _ms(maps_), last))
+    ms = _ms(maps_)
+    return J(_cached(("synergy", steamid, tuple(ms or ()), last), lambda: synergy.synergy_report(db, steamid, ms, last)))
 
 
 @app.get("/api/economy/{steamid}")
 def economy_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
     from . import economy
-    return J(economy.economy_report(db, steamid, _ms(maps_), last))
+    ms = _ms(maps_)
+    return J(_cached(("economy", steamid, tuple(ms or ()), last), lambda: economy.economy_report(db, steamid, ms, last)))
 
 
 @app.get("/api/ratings/{steamid}")
 def ratings_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
-    from . import ratings
-    return J(ratings.player_ratings(db, steamid, _ms(maps_), last))
+    return J(_get_ratings(steamid, _ms(maps_), last))
 
 
 @app.get("/api/coach/{steamid}")
 def coach_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None):
-    from . import coach
-    return J(coach.coach_hub(db, steamid, _ms(maps_), last))
+    return J(_get_coach(steamid, _ms(maps_), last))
 
 
 @app.get("/api/coach/{steamid}/map/{map_name}")
 def cheat_sheet_ep(steamid: str, map_name: str, last: int | None = None):
     from . import coach
-    return J(coach.map_cheat_sheet(db, steamid, map_name, last))
+    return J(_cached(("cheat", steamid, map_name, last), lambda: coach.map_cheat_sheet(db, steamid, map_name, last)))
 
 
 @app.get("/api/coach/{steamid}/dossier")
 def dossier_ep(steamid: str, maps_: str | None = Query(None, alias="maps"), last: int | None = None, lang: str = "zh"):
     from . import coach
-    return J({"markdown": coach.build_dossier_markdown(db, steamid, _ms(maps_), last, lang)})
+    ms = _ms(maps_)
+    hub = _get_coach(steamid, ms, last)
+    return J(_cached(("dossier", steamid, tuple(ms or ()), last, lang),
+                     lambda: {"markdown": coach.build_dossier_markdown(db, steamid, ms, last, lang, hub=hub)}))
 
 
 class AskCoachIn(BaseModel):
@@ -251,7 +306,10 @@ def ask_coach_ep(steamid: str, body: AskCoachIn):
     from . import coach
     s = settings()
     lang = body.lang or s.get("lang", "zh")
-    dossier = coach.build_dossier_markdown(db, steamid, _ms(body.maps), body.last, lang)
+    ms = _ms(body.maps)
+    hub = _get_coach(steamid, ms, body.last)
+    dossier = _cached(("dossier", steamid, tuple(ms or ()), body.last, lang),
+                      lambda: {"markdown": coach.build_dossier_markdown(db, steamid, ms, body.last, lang, hub=hub)})["markdown"]
     try:
         answer = coach.ask_ai_coach(dossier, body.question, s, lang)
     except ValueError as e:
@@ -303,15 +361,17 @@ def player_hist(steamid: str):
 # ------------------------------------------------------------------ matches
 @app.get("/api/matches")
 def matches(steamid: str | None = None):
-    if steamid:
-        df = db.q("""SELECT m.*, pm.rating, pm.kills, pm.deaths, pm.assists, pm.adr, pm.match_result, pm.rounds_won
-                     FROM matches m JOIN player_matches pm USING (match_id) WHERE pm.steamid = ?
-                     ORDER BY m.played_at DESC""", [steamid])
-    else:
-        df = db.q("SELECT * FROM matches ORDER BY played_at DESC")
-    df["played_at"] = df["played_at"].astype(str)
-    df["added_at"] = df["added_at"].astype(str)
-    return J(df.to_dict("records"))
+    def _load():
+        if steamid:
+            df = db.q("""SELECT m.*, pm.rating, pm.kills, pm.deaths, pm.assists, pm.adr, pm.match_result, pm.rounds_won
+                         FROM matches m JOIN player_matches pm USING (match_id) WHERE pm.steamid = ?
+                         ORDER BY m.played_at DESC""", [steamid])
+        else:
+            df = db.q("SELECT * FROM matches ORDER BY played_at DESC")
+        df["played_at"] = df["played_at"].astype(str)
+        df["added_at"] = df["added_at"].astype(str)
+        return df.to_dict("records")
+    return J(_cached(("matches", steamid), _load))
 
 
 @app.get("/api/demos")
@@ -527,6 +587,8 @@ def rename_place(map_name: str, place: str, body: PlaceName):
     set_name(map_name, place, body.zh)
     with _cache_lock:
         _reports.clear()
+    with _api_cache_lock:
+        _api_cache.clear()
     return map_places(map_name)
 
 
@@ -556,37 +618,39 @@ def icons():
 @app.get("/api/digest/{steamid}")
 def digest_ep(steamid: str):
     """Latest match companion digest + active mission pass/fail status."""
-    from . import coach, ratings
-    h = history.player_history(db, steamid)
-    if h.empty:
-        return J({"match": None, "mission": None})
-    last_row = h.sort_values("played_at").iloc[-1]
-    mid = str(last_row["match_id"])
-    mr = db.q("SELECT wins_t, wins_ct FROM matches WHERE match_id = ?", [mid])
-    wt = int(mr["wins_t"].iloc[0]) if len(mr) else 0
-    wc = int(mr["wins_ct"].iloc[0]) if len(mr) else 0
-    rat_1 = ratings.player_ratings(db, steamid, last_n=1)
-    ms = coach.evaluate_missions(db, steamid)
-    act = next((m for m in ms if m.get("status") == "active"), None)
-    m_digest = None
-    if act:
-        chk = next((c for c in act.get("checks", []) if c["match_id"] == mid), None)
-        m_digest = {
-            "id": act["id"], "title": act["title"], "title_zh": act["title_zh"],
-            "passed_count": act["passed_count"], "checked_count": act["checked_count"],
-            "passed_latest": chk["passed"] if chk else None,
-            "latest_val": chk["val"] if chk else None, "unit": act["unit"],
+    def _build():
+        from . import coach
+        h = history.player_history(db, steamid)
+        if h.empty:
+            return {"match": None, "mission": None}
+        last_row = h.sort_values("played_at").iloc[-1]
+        mid = str(last_row["match_id"])
+        mr = db.q("SELECT wins_t, wins_ct FROM matches WHERE match_id = ?", [mid])
+        wt = int(mr["wins_t"].iloc[0]) if len(mr) else 0
+        wc = int(mr["wins_ct"].iloc[0]) if len(mr) else 0
+        rat_1 = _get_ratings(steamid, None, 1)
+        ms = coach.evaluate_missions(db, steamid)
+        act = next((m for m in ms if m.get("status") == "active"), None)
+        m_digest = None
+        if act:
+            chk = next((c for c in act.get("checks", []) if c["match_id"] == mid), None)
+            m_digest = {
+                "id": act["id"], "title": act["title"], "title_zh": act["title_zh"],
+                "passed_count": act["passed_count"], "checked_count": act["checked_count"],
+                "passed_latest": chk["passed"] if chk else None,
+                "latest_val": chk["val"] if chk else None, "unit": act["unit"],
+            }
+        return {
+            "match": {
+                "match_id": mid, "map": last_row["map"], "played_at": str(last_row["played_at"])[:16],
+                "wins_t": wt, "wins_ct": wc, "match_result": last_row["match_result"],
+                "kills": int(last_row["kills"]), "deaths": int(last_row["deaths"]),
+                "adr": round(float(last_row["adr"]), 1), "rating": round(float(last_row["rating"]), 2) if pd.notna(last_row["rating"]) else None,
+                "rating_3": rat_1.get("rating_3"), "leetify": rat_1.get("leetify"), "rws": rat_1.get("rws"),
+            },
+            "mission": m_digest,
         }
-    return J({
-        "match": {
-            "match_id": mid, "map": last_row["map"], "played_at": str(last_row["played_at"])[:16],
-            "wins_t": wt, "wins_ct": wc, "match_result": last_row["match_result"],
-            "kills": int(last_row["kills"]), "deaths": int(last_row["deaths"]),
-            "adr": round(float(last_row["adr"]), 1), "rating": round(float(last_row["rating"]), 2) if pd.notna(last_row["rating"]) else None,
-            "rating_3": rat_1.get("rating_3"), "leetify": rat_1.get("leetify"), "rws": rat_1.get("rws"),
-        },
-        "mission": m_digest,
-    })
+    return J(_cached(("digest", steamid), _build))
 
 
 # ------------------------------------------------------------------ front end

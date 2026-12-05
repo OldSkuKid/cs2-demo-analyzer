@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
-import LineupAtlas from './LineupAtlas'
 import Place from './Place'
 import SortTable from './SortTable'
-import { fmt, mapName, sideChip, Spinner } from './ui'
+import { fmt, LazyDetails, mapName, sideChip, Spinner } from './ui'
+
+const LineupAtlas = lazy(() => import('./LineupAtlas'))
 
 const GRADE_COLOR = { S: '#51cf66', A: '#94d82d', B: '#ffd43b', C: '#ff922b', D: '#ff6b6b' }
 const UT_META = {
@@ -65,10 +66,12 @@ function ThrowList({ title, icon, color, rows, empty }) {
 
 export default function UtilityPanel({ sid, maps, last, tick, openSection }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
-  const [u, setU] = useState(null)
+  const [u, setU] = useState(() => (sid ? api.utility.peek(sid, maps, last) : null))
   useEffect(() => {
     if (!sid) return
-    setU(null)
+    const cached = api.utility.peek(sid, maps, last)
+    if (cached) setU(cached)
+    else setU(null)
     api.utility(sid, maps, last).then(setU).catch(() => setU({ total: 0 }))
   }, [sid, maps, last, tick])
   if (!u) return <Spinner />
@@ -158,14 +161,12 @@ export default function UtilityPanel({ sid, maps, last, tick, openSection }) {
         <ThrowList title={t('Wasted or team-flash throws')} icon="dead-head" color="var(--bad)" rows={u.worst_throws} empty={t('Nothing flagged')} />
       </div>
 
-      <details className="card" style={{ marginTop: 14 }} open={openSection === 'atlas'}>
-        <summary style={{ cursor: 'pointer', fontWeight: 750 }}>
-          <Icon name="treasure-map" color="var(--accent)" style={{ marginRight: 8 }} />
-          {t('Interactive Grenade Lineup Atlas')}
-          {(u.trajectories || []).length > 0 && <span className="muted" style={{ fontSize: '.78rem', marginLeft: 8 }}>({u.trajectories.length})</span>}
-        </summary>
-        <LineupAtlas trajectories={u.trajectories || []} />
-      </details>
+      <LazyDetails open={openSection === 'atlas'} style={{ marginTop: 14 }}
+        summary={<><Icon name="treasure-map" color="var(--accent)" style={{ marginRight: 8 }} />{t('Interactive Grenade Lineup Atlas')}{(u.trajectories || []).length > 0 && <span className="muted" style={{ fontSize: '.78rem', marginLeft: 8 }}>({u.trajectories.length})</span>}</>}>
+        <Suspense fallback={<Spinner />}>
+          <LineupAtlas trajectories={u.trajectories || []} />
+        </Suspense>
+      </LazyDetails>
     </div>
   )
 }

@@ -4,14 +4,16 @@ import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
 import SortTable from './SortTable'
-import { fmt, mapName, Spinner } from './ui'
+import { fmt, LazyDetails, mapName, Spinner } from './ui'
 
 export default function EconomyPanel({ sid, maps, last, tick, openSection }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
-  const [e, setE] = useState(null)
+  const [e, setE] = useState(() => (sid ? api.economy.peek(sid, maps, last) : null))
   useEffect(() => {
     if (!sid) return
-    setE(null)
+    const cached = api.economy.peek(sid, maps, last)
+    if (cached) setE(cached)
+    else setE(null)
     api.economy(sid, maps, last).then(setE).catch(() => setE({ matches: 0 }))
   }, [sid, maps, last, tick])
   if (!e) return <Spinner />
@@ -106,16 +108,8 @@ export default function EconomyPanel({ sid, maps, last, tick, openSection }) {
         </div>
       </div>
 
-      <details className="card" style={{ marginTop: 14 }} open={openSection === 'clutch'}>
-        <summary style={{ cursor: 'pointer', fontWeight: 750 }}>
-          <Icon name="trophy-cup" color="#ffd43b" style={{ marginRight: 8 }} />
-          {t('1vX Clutch & Retake Anatomy')}
-          {e.clutch_anatomy?.attempts > 0 && (
-            <span className="muted" style={{ fontSize: '.78rem', marginLeft: 8 }}>
-              {e.clutch_anatomy.won}/{e.clutch_anatomy.attempts} ({fmt(e.clutch_anatomy.win_pct)}%)
-            </span>
-          )}
-        </summary>
+      <LazyDetails open={openSection === 'clutch'} style={{ marginTop: 14 }}
+        summary={<><Icon name="trophy-cup" color="#ffd43b" style={{ marginRight: 8 }} />{t('1vX Clutch & Retake Anatomy')}{e.clutch_anatomy?.attempts > 0 && <span className="muted" style={{ fontSize: '.78rem', marginLeft: 8 }}>{e.clutch_anatomy.won}/{e.clutch_anatomy.attempts} ({fmt(e.clutch_anatomy.win_pct)}%)</span>}</>}>
         {!(e.clutch_anatomy?.attempts) ? (
           <div className="muted" style={{ marginTop: 10, fontSize: '.84rem' }}>{t('No 1vX clutch attempts in these matches yet.')}</div>
         ) : (
@@ -168,7 +162,7 @@ export default function EconomyPanel({ sid, maps, last, tick, openSection }) {
             )}
           </div>
         )}
-      </details>
+      </LazyDetails>
     </div>
   )
 }

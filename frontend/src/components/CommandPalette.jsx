@@ -34,13 +34,9 @@ export default function CommandPalette({ open, setOpen, state, onOpenGuide }) {
   const inpRef = useRef()
 
   useEffect(() => {
+    if (!open) return
     const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setOpen((v) => !v)
-      } else if (e.key === 'Escape' && open) {
-        setOpen(false)
-      }
+      if (e.key === 'Escape') setOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

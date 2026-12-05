@@ -14,8 +14,14 @@ const UT = { smoke: ['smoke-bomb', '#ced4da'], flash: ['flash-grenade', '#f2b705
 const tip = { contentStyle: { background: '#121925', border: '1px solid #222c3f', borderRadius: 10 } }
 
 export function useHabits(sid, maps, last, tick) {
-  const [h, setH] = useState(null)
-  useEffect(() => { if (sid) { setH(null); api.habits(sid, maps, last).then(setH).catch(() => setH({ maps: [] })) } }, [sid, maps, last, tick])
+  const [h, setH] = useState(() => (sid ? api.habits.peek(sid, maps, last) : null))
+  useEffect(() => {
+    if (!sid) return
+    const cached = api.habits.peek(sid, maps, last)
+    if (cached) setH(cached)
+    else setH(null)
+    api.habits(sid, maps, last).then(setH).catch(() => setH({ maps: [] }))
+  }, [sid, maps, last, tick])
   return h
 }
 
@@ -215,11 +221,17 @@ export function PlaybookPanel({ sid, maps, last, tick }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
   const [map, setMap] = useState(maps[0])
   const [side, setSide] = useState('T')
-  const [pb, setPb] = useState(null)
+  const [pb, setPb] = useState(() => (sid && maps[0] ? api.playbook.peek(sid, maps[0], 'T', last) : null))
   const [slice, setSlice] = useState(1)
   const [layer, setLayer] = useState('pos')
   useEffect(() => { if (!maps.includes(map)) setMap(maps[0]) }, [maps.join()])
-  useEffect(() => { if (sid && map) { setPb(null); api.playbook(sid, map, side, last).then(setPb) } }, [sid, map, side, last, tick])
+  useEffect(() => {
+    if (!sid || !map) return
+    const cached = api.playbook.peek(sid, map, side, last)
+    if (cached) setPb(cached)
+    else setPb(null)
+    api.playbook(sid, map, side, last).then(setPb)
+  }, [sid, map, side, last, tick])
   const pts = useMemo(() => {
     if (!pb || !pb.slices) return []
     if (layer === 'pos') return (pb.slices[slice]?.points || []).map((p) => ({ ...p, color: side === 'T' ? '#e8b04b' : '#5c9ded', r: 2.2 }))

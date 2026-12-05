@@ -80,8 +80,8 @@ export default function Overview({ state, tick }) {
   const sid = sidParam || state?.me
   const [maps, setMaps] = useState([])
   const [last, setLast] = useState(0)
-  const [ov, setOv] = useState(null)
-  const [rat, setRat] = useState(null)
+  const [ov, setOv] = useState(() => (sid ? api.overview.peek(sid, '', null) : null))
+  const [rat, setRat] = useState(() => (sid ? api.ratings.peek(sid, '', null) : null))
   const [deathMap, setDeathMap] = useState(null)
   const [side, setSide] = useState('Both')
   const [err, setErr] = useState(null)
@@ -104,19 +104,30 @@ export default function Overview({ state, tick }) {
   useEffect(() => {
     if (!sid) return
     setErr(null)
-    api.overview(sid, maps.join(','), last || null).then((o) => {
+    const mStr = maps.join(',')
+    const lVal = last || null
+    const cachedOv = api.overview.peek(sid, mStr, lVal)
+    const cachedRat = api.ratings.peek(sid, mStr, lVal)
+    if (cachedOv) setOv(cachedOv)
+    else setOv(null)
+    if (cachedRat) setRat(cachedRat)
+    api.overview(sid, mStr, lVal).then((o) => {
       setOv(o)
       if (deathMap && !o.maps?.includes(deathMap)) setDeathMap(null)
     }).catch((e) => setErr(String(e)))
-    api.ratings(sid, maps.join(','), last || null).then(setRat).catch(() => setRat(null))
+    api.ratings(sid, mStr, lVal).then(setRat).catch(() => setRat(null))
   }, [sid, maps.join(','), last, tick])
 
   const needHabits = (view === 'rating' && sub === 'prog') || (view === 'mech' && sub === 'fights') || (view === 'tactics' && sub === 'maps')
-  const [habits, setHabits] = useState(null)
+  const [habits, setHabits] = useState(() => (sid && needHabits ? api.habits.peek(sid, maps.join(','), last || null) : null))
   useEffect(() => {
     if (!sid || !needHabits) return
-    setHabits(null)
-    api.habits(sid, maps.join(','), last || null).then(setHabits).catch(() => setHabits({ maps: [] }))
+    const mStr = maps.join(',')
+    const lVal = last || null
+    const cached = api.habits.peek(sid, mStr, lVal)
+    if (cached) setHabits(cached)
+    else setHabits(null)
+    api.habits(sid, mStr, lVal).then(setHabits).catch(() => setHabits({ maps: [] }))
   }, [sid, maps.join(','), last, tick, needHabits])
 
   const pts = useMemo(() => (ov?.death_points || []).filter((d) => d.map === deathMap && (side === 'Both' || d.side === side))

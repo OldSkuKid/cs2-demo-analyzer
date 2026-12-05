@@ -9,10 +9,12 @@ import { fmt, mapName, Spinner } from './ui'
 
 export default function SynergyPanel({ sid, maps, last, tick }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh', nav = useNavigate()
-  const [s, setS] = useState(null)
+  const [s, setS] = useState(() => (sid ? api.synergy.peek(sid, maps, last) : null))
   useEffect(() => {
     if (!sid) return
-    setS(null)
+    const cached = api.synergy.peek(sid, maps, last)
+    if (cached) setS(cached)
+    else setS(null)
     api.synergy(sid, maps, last).then(setS).catch(() => setS({ matches: 0 }))
   }, [sid, maps, last, tick])
   if (!s) return <Spinner />

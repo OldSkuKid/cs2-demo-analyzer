@@ -131,6 +131,7 @@ class DB:
         self.path = Path(path or DB_PATH)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.con = duckdb.connect(str(self.path))
+        self.version = 0
         self.con.execute("CREATE TABLE IF NOT EXISTS meta (k VARCHAR PRIMARY KEY, v VARCHAR)")
         cur = self.con.execute("SELECT v FROM meta WHERE k = 'schema'").fetchall()
         if not cur or cur[0][0] != SCHEMA_VERSION:
@@ -160,6 +161,7 @@ class DB:
     def x(self, sql: str, params=None):
         with _LOCK:
             self.con.execute(sql, params or [])
+            self.version += 1
 
     def insert_df(self, table: str, df: pd.DataFrame, cols: list[str]):
         if df is None or df.empty:
@@ -169,6 +171,7 @@ class DB:
             quoted = ", ".join(f'"{c}"' for c in cols)
             self.con.execute(f"INSERT INTO {table} ({quoted}) SELECT {quoted} FROM _tmp")
             self.con.unregister("_tmp")
+            self.version += 1
 
 
 def connect(path=None) -> DB:

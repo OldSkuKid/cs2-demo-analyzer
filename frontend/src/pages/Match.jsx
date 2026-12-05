@@ -4,7 +4,7 @@ import { api } from '../api'
 import Icon from '../components/Icon'
 import Place from '../components/Place'
 import SortTable from '../components/SortTable'
-import { Badge, Empty, fmt, mapName, sideChip, Spinner, Stat } from '../components/ui'
+import { Badge, Empty, fmt, LazyDetails, mapName, sideChip, Spinner, Stat } from '../components/ui'
 import { noteT, pick, useLang, useT } from '../i18n'
 import { Insight } from './Overview'
 
@@ -75,13 +75,20 @@ export default function Match({ state }) {
   const t = useT(), lang = useLang(), nav = useNavigate()
   const { id } = useParams()
   const [sp] = useSearchParams()
-  const [rep, setRep] = useState(null)
+  const [rep, setRep] = useState(() => (state ? api.match.peek(id, state?.me || state?.settings?.my_name) : null))
   const [err, setErr] = useState(null)
   const [tab, setTab] = useState(sp.get('round') ? 'replay' : 'ins')
   const [round, setRound] = useState(+(sp.get('round') || 1))
   const initT = sp.get('t') != null ? +sp.get('t') : null
   const player = state?.me || state?.settings?.my_name
-  useEffect(() => { if (!state) return; setErr(null); setRep(null); api.match(id, player).then(setRep).catch((e) => setErr(String(e))) }, [id, player, !!state])
+  useEffect(() => {
+    if (!state) return
+    setErr(null)
+    const cached = api.match.peek(id, player)
+    if (cached) setRep(cached)
+    else setRep(null)
+    api.match(id, player).then(setRep).catch((e) => setErr(String(e)))
+  }, [id, player, !!state])
   if (err) return <Empty>{err}</Empty>
   if (!rep) return <Spinner />
   const S = rep.summary || {}, B = rep.baseline || {}, L = S.lobby_avg || {}, R = S.lobby_rank || {}
@@ -161,15 +168,12 @@ export default function Match({ state }) {
           </div>
         </div>
         {(rep.economy_timeline?.length > 0 || rep.scoreboard?.some((p) => p.unused_util_avg != null)) && (
-          <details className="card" style={{ marginTop: 14 }} open={sp.get('open') === 'economy'}>
-            <summary style={{ cursor: 'pointer', fontWeight: 750 }}>
-              <Icon name="two-coins" color="#ffd43b" style={{ marginRight: 8 }} />
-              {t('Team Economy Curve, Bad Forces & Unused Utility on Death')}
-            </summary>
+          <LazyDetails open={sp.get('open') === 'economy'} style={{ marginTop: 14 }}
+            summary={<><Icon name="two-coins" color="#ffd43b" style={{ marginRight: 8 }} />{t('Team Economy Curve, Bad Forces & Unused Utility on Death')}</>}>
             <Suspense fallback={<Spinner />}>
               <MatchEconomyChart rounds={rep.economy_timeline || []} scoreboard={rep.scoreboard || []} focus={focus} />
             </Suspense>
-          </details>
+          </LazyDetails>
         )}
       </>}
       <Suspense fallback={<Spinner />}>

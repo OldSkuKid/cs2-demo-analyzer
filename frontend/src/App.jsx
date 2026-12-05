@@ -1,17 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Route, Routes } from 'react-router-dom'
 import { api } from './api'
-import CommandPalette from './components/CommandPalette'
-import FeatureGuide from './components/FeatureGuide'
 import HoverTips from './components/HoverTips'
 import Icon, { IconCtx, useIconSet } from './components/Icon'
-import { fmt, mapName } from './components/ui'
+import { fmt, mapName, Spinner } from './components/ui'
 import { LangCtx, useT } from './i18n'
-import Match from './pages/Match'
-import Matches from './pages/Matches'
 import Overview from './pages/Overview'
-import Players from './pages/Players'
-import Settings from './pages/Settings'
+
+const CommandPalette = lazy(() => import('./components/CommandPalette'))
+const FeatureGuide = lazy(() => import('./components/FeatureGuide'))
+const Match = lazy(() => import('./pages/Match'))
+const Matches = lazy(() => import('./pages/Matches'))
+const Players = lazy(() => import('./pages/Players'))
+const Settings = lazy(() => import('./pages/Settings'))
 
 export const StateCtx = { current: null }
 
@@ -84,6 +85,37 @@ function Nav({ state, lang, setLang, onImport, onSearch, onGuide }) {
   )
 }
 
+function DigestToast({ digest, lang, onClose }) {
+  const t = useT()
+  if (!digest?.match) return null
+  return (
+    <div className="digest-toast">
+      <div className="row between" style={{ marginBottom: 4 }}>
+        <span className="chip" style={{ color: 'var(--accent2)', borderColor: 'var(--accent)' }}>{t('New Match Imported')}</span>
+        <button className="btn small" style={{ padding: '1px 7px' }} onClick={onClose}>✕</button>
+      </div>
+      <div style={{ fontWeight: 750, fontSize: '.92rem' }}>
+        {mapName(digest.match.map)} · {digest.match.wins_t}:{digest.match.wins_ct} ({t(digest.match.match_result === 'win' ? 'Win' : digest.match.match_result === 'loss' ? 'Loss' : 'Draw')})
+      </div>
+      <div className="muted" style={{ fontSize: '.8rem', marginTop: 2 }}>
+        {digest.match.kills}/{digest.match.deaths} · ADR {fmt(digest.match.adr)}
+        {digest.match.rating_3 != null ? ` · HLTV 3.0 ${fmt(digest.match.rating_3, 2)}` : ''}
+      </div>
+      {digest.mission && (
+        <div style={{ fontSize: '.78rem', marginTop: 6, color: digest.mission.passed_latest === true ? 'var(--good)' : digest.mission.passed_latest === false ? 'var(--bad)' : 'var(--muted)' }}>
+          {digest.mission.passed_latest === true ? '✓ ' : digest.mission.passed_latest === false ? '✗ ' : ''}
+          {lang === 'zh' ? digest.mission.title_zh : digest.mission.title}
+        </div>
+      )}
+      <div style={{ marginTop: 8 }}>
+        <Link to={`/match/${digest.match.match_id}`} className="btn small primary" onClick={onClose}>
+          {t('Open match report')} →
+        </Link>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   const icons = useIconSet()
   const [state, setState] = useState(null)
@@ -96,6 +128,7 @@ export default function App() {
   const load = () => api.state().then((s) => {
     setState(s)
     if (lastCount.current !== null && s.matches !== lastCount.current) {
+      api.clearCache()
       setTick((x) => x + 1)
       if (s.matches > lastCount.current && s.me) {
         api.digest(s.me).then((d) => { if (d?.match) setDigest(d) }).catch(() => {})
@@ -109,6 +142,16 @@ export default function App() {
     const id = setInterval(load, state?.import?.running ? 2500 : 15000)
     return () => clearInterval(id)
   }, [state?.import?.running])
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCmdOpen((v) => !v)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const setLang = (l) => { setLangState(l); api.settings({ lang: l }) }
   const onImport = () => api.startImport().then(load)
   return (
@@ -117,43 +160,28 @@ export default function App() {
         <div className="app">
           <Nav state={state} lang={lang} setLang={setLang} onImport={onImport} onSearch={() => setCmdOpen(true)} onGuide={() => setGuideOpen(true)} />
           <HoverTips />
-          <CommandPalette open={cmdOpen} setOpen={setCmdOpen} state={state} onOpenGuide={() => setGuideOpen(true)} />
-          <FeatureGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
-          {digest?.match && (
-            <div className="digest-toast">
-              <div className="row between" style={{ marginBottom: 4 }}>
-                <span className="chip" style={{ color: 'var(--accent2)', borderColor: 'var(--accent)' }}>{t('New Match Imported')}</span>
-                <button className="btn small" style={{ padding: '1px 7px' }} onClick={() => setDigest(null)}>✕</button>
-              </div>
-              <div style={{ fontWeight: 750, fontSize: '.92rem' }}>
-                {mapName(digest.match.map)} · {digest.match.wins_t}:{digest.match.wins_ct} ({t(digest.match.match_result === 'win' ? 'Win' : digest.match.match_result === 'loss' ? 'Loss' : 'Draw')})
-              </div>
-              <div className="muted" style={{ fontSize: '.8rem', marginTop: 2 }}>
-                {digest.match.kills}/{digest.match.deaths} · ADR {fmt(digest.match.adr)}
-                {digest.match.rating_3 != null ? ` · HLTV 3.0 ${fmt(digest.match.rating_3, 2)}` : ''}
-              </div>
-              {digest.mission && (
-                <div style={{ fontSize: '.78rem', marginTop: 6, color: digest.mission.passed_latest === true ? 'var(--good)' : digest.mission.passed_latest === false ? 'var(--bad)' : 'var(--muted)' }}>
-                  {digest.mission.passed_latest === true ? '✓ ' : digest.mission.passed_latest === false ? '✗ ' : ''}
-                  {lang === 'zh' ? digest.mission.title_zh : digest.mission.title}
-                </div>
-              )}
-              <div style={{ marginTop: 8 }}>
-                <Link to={`/match/${digest.match.match_id}`} className="btn small primary" onClick={() => setDigest(null)}>
-                  {t('Open match report')} →
-                </Link>
-              </div>
-            </div>
+          {cmdOpen && (
+            <Suspense fallback={null}>
+              <CommandPalette open={cmdOpen} setOpen={setCmdOpen} state={state} onOpenGuide={() => setGuideOpen(true)} />
+            </Suspense>
           )}
+          {guideOpen && (
+            <Suspense fallback={null}>
+              <FeatureGuide open={guideOpen} onClose={() => setGuideOpen(false)} />
+            </Suspense>
+          )}
+          <DigestToast digest={digest} lang={lang} onClose={() => setDigest(null)} />
           <main className="main">
-            <Routes>
-              <Route path="/" element={<Overview state={state} tick={tick} />} />
-              <Route path="/player/:sid" element={<Overview state={state} tick={tick} />} />
-              <Route path="/matches" element={<Matches state={state} tick={tick} />} />
-              <Route path="/match/:id" element={<Match state={state} />} />
-              <Route path="/players" element={<Players tick={tick} />} />
-              <Route path="/settings" element={<Settings state={state} reload={load} />} />
-            </Routes>
+            <Suspense fallback={<Spinner />}>
+              <Routes>
+                <Route path="/" element={<Overview state={state} tick={tick} />} />
+                <Route path="/player/:sid" element={<Overview state={state} tick={tick} />} />
+                <Route path="/matches" element={<Matches state={state} tick={tick} />} />
+                <Route path="/match/:id" element={<Match state={state} />} />
+                <Route path="/players" element={<Players tick={tick} />} />
+                <Route path="/settings" element={<Settings state={state} reload={load} />} />
+              </Routes>
+            </Suspense>
           </main>
         </div>
       </LangCtx.Provider>

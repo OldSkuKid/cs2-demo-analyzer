@@ -24,8 +24,9 @@ def v18_env(tmp_path, monkeypatch):
     monkeypatch.setattr(server.history, "DB_PATH", tmp_path / "history.duckdb")
     monkeypatch.setattr(server, "db", test_db)
     monkeypatch.setattr(server, "importer", server.Importer(test_db))
-    monkeypatch.setattr(server, "_reports", OrderedDict())
-    monkeypatch.setattr(server, "_cache", OrderedDict())
+    server._reports = OrderedDict()
+    server._cache = OrderedDict()
+    server._api_cache = OrderedDict()
 
     b = Builder(n_rounds=3)
     # Round 1: pistol + smoke throw with coordinates + unused utility on death for alice ("1")
@@ -167,6 +168,59 @@ def test_v18_schema_economy_clutches_trajectories_digest(v18_env):
     assert len(f1[0]) == 14
     assert any(f[13] >= 150 for f in f1)
     assert any(f[12] <= -495 for f in f6)
+
+
+def test_v18_gzip_cache_singleflight_and_slim_death_points(v18_env, monkeypatch):
+    c, mid, test_db = v18_env
+
+    # 1. GZipMiddleware compresses responses >= 1 KB when requested
+    ov_gz = c.get("/api/overview/1", headers={"Accept-Encoding": "gzip"})
+    assert ov_gz.status_code == 200
+    assert ov_gz.headers.get("content-encoding") == "gzip"
+    ov = ov_gz.json()
+    if ov["death_points"]:
+        assert set(ov["death_points"][0]) == {"map", "side", "x", "y", "killer_x", "killer_y"}
+
+    # 2. Backend _api_cache shares player_ratings between /api/ratings and /api/coach
+    calls = 0
+    orig_pr = ratings.player_ratings
+
+    def counted_pr(*a, **kw):
+        nonlocal calls
+        calls += 1
+        return orig_pr(*a, **kw)
+
+    monkeypatch.setattr(ratings, "player_ratings", counted_pr)
+    with server._api_cache_lock:
+        server._api_cache.clear()
+
+    r1 = c.get("/api/ratings/1")
+    assert r1.status_code == 200
+    c1 = c.get("/api/coach/1")
+    assert c1.status_code == 200
+    assert calls == 1  # /api/coach reused cached ratings without calling player_ratings again
+
+    # Repeat call hits cache directly
+    c2 = c.get("/api/coach/1")
+    assert c2.status_code == 200
+    assert calls == 1
+
+    # Mutation (POST /api/missions) increments db.version -> invalidates /api/coach cache
+    v_before = test_db.version
+    mp = c.post("/api/missions/1", json={
+        "metric_key": "early_t", "title": "Fix early deaths", "title_zh": "修正早死",
+        "baseline_val": 40.0, "target_val": 20.0, "direction": "lower", "unit": "%",
+    })
+    assert mp.status_code == 200
+    assert test_db.version > v_before
+    c3 = c.get("/api/coach/1")
+    assert c3.status_code == 200
+    assert len(c3.json()["missions"]) == 1
+
+    # Callout rename explicitly clears _api_cache
+    rn = c.post("/api/maps/de_nuke/places/Outside", json={"zh": "外場測試"})
+    assert rn.status_code == 200
+    assert len(server._api_cache) == 0
 
 
 def test_v18_recoil_drift_summary():

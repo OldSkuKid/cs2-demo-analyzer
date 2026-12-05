@@ -19,6 +19,7 @@ Any version change re-parses demos and re-imports the history automatically on f
 
 ### Changed
 - **FastAPI `lifespan` & Schema v5:** Migrated `@app.on_event("startup")` to FastAPI `@asynccontextmanager lifespan`, and bumped DuckDB `SCHEMA_VERSION` to `"5"` (`throw_x`/`throw_y` columns on `utility` + `clutches` table).
+- **UI Loading & Response Speed (`server.py`, `history.py`, `coach.py`, `overview.py`, `api.js`, `App.jsx`):** Added HTTP `GZipMiddleware`, DB-version-keyed single-flight backend response cache (sharing `ratings` across `/api/ratings` and `/api/coach`), slimmed `death_points`, frontend LRU + in-flight GET cache with `.peek()` zero-flash switching, `<LazyDetails>` deferred panel rendering, and lazy route/modal code splitting (`Matches`, `Match`, `Players`, `Settings`, `CommandPalette`, `FeatureGuide`, `MiniReplayModal`, `LineupAtlas`, `PlayerCardExport`).
 
 ## [1.7.0] - 2026-12-05
 

@@ -731,11 +731,12 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
 
 
 # ------------------------------------------------------------------ 7. Unified Coach Hub + Dossier + AI Chat
-def coach_hub(db: DB, sid: str, maps: list[str] | None = None, last_n: int | None = None) -> dict:
+def coach_hub(db: DB, sid: str, maps: list[str] | None = None, last_n: int | None = None,
+              precomputed_ratings: dict | None = None) -> dict:
     h, mids = _match_list(db, sid, maps, last_n)
     if not mids:
         return {"matches": 0}
-    rat = player_ratings(db, sid, maps=maps, last_n=last_n)
+    rat = precomputed_ratings if precomputed_ratings is not None else player_ratings(db, sid, maps=maps, last_n=last_n)
     wvl = _win_vs_loss(db, sid, mids, h)
     fixes, root_strengths = _root_causes(db, sid, mids, h, rat)
     mental = _mental_profile(db, sid, mids, h)
@@ -757,9 +758,10 @@ def coach_hub(db: DB, sid: str, maps: list[str] | None = None, last_n: int | Non
     }
 
 
-def build_dossier_markdown(db: DB, sid: str, maps: list[str] | None = None, last_n: int | None = None, lang: str = "zh") -> str:
+def build_dossier_markdown(db: DB, sid: str, maps: list[str] | None = None, last_n: int | None = None,
+                           lang: str = "zh", hub: dict | None = None) -> str:
     """Compact structured player profile + evidence timestamps ready to paste into any LLM coach."""
-    hub = coach_hub(db, sid, maps=maps, last_n=last_n)
+    hub = hub if hub is not None else coach_hub(db, sid, maps=maps, last_n=last_n)
     if not hub.get("matches"):
         return "No matches analyzed yet."
     r = hub["ratings"]

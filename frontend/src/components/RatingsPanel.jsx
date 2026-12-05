@@ -3,7 +3,6 @@ import { Legend, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, 
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
-import { downloadPlayerCard } from './PlayerCardExport'
 import { Badge, Bar, fmt, Spinner } from './ui'
 
 const SUB_LABELS = [
@@ -17,25 +16,34 @@ const SUB_LABELS = [
 
 export default function RatingsPanel({ sid, maps, last, tick, prefetched, ov }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
-  const [r, setR] = useState(prefetched || null)
+  const [r, setR] = useState(() => prefetched || (sid ? api.ratings.peek(sid, maps, last) : null))
   const [cmp, setCmp] = useState('lobby')
-  const [players, setPlayers] = useState([])
+  const [players, setPlayers] = useState(() => api.players.peek()?.filter((p) => p.steamid !== sid).slice(0, 20) || [])
   const [friendRat, setFriendRat] = useState(null)
 
-  useEffect(() => {
+  const loadPlayers = () => {
+    if (players.length) return
     api.players().then((ps) => setPlayers((ps || []).filter((p) => p.steamid !== sid).slice(0, 20))).catch(() => {})
+  }
+
+  useEffect(() => {
+    setPlayers(api.players.peek()?.filter((p) => p.steamid !== sid).slice(0, 20) || [])
   }, [sid])
 
   useEffect(() => {
     if (prefetched) { setR(prefetched); return }
     if (!sid) return
-    setR(null)
+    const cached = api.ratings.peek(sid, maps, last)
+    if (cached) setR(cached)
+    else setR(null)
     api.ratings(sid, maps, last).then(setR).catch(() => setR({ matches: 0 }))
   }, [sid, maps, last, tick, prefetched])
 
   useEffect(() => {
     if (!cmp.startsWith('player:')) { setFriendRat(null); return }
     const fsid = cmp.slice(7)
+    const cached = api.ratings.peek(fsid, maps, last)
+    if (cached) setFriendRat(cached)
     api.ratings(fsid, maps, last).then(setFriendRat).catch(() => setFriendRat(null))
   }, [cmp, maps, last, tick])
 
@@ -111,7 +119,7 @@ export default function RatingsPanel({ sid, maps, last, tick, prefetched, ov }) 
             <div className="row wrap" style={{ gap: 6 }}>
               {(arch.tags || []).map((tg) => <span key={tg} className="chip">{tg}</span>)}
               {ov && (
-                <button className="btn small" onClick={() => downloadPlayerCard(ov, r, lang)}>
+                <button className="btn small" onClick={() => import('./PlayerCardExport').then((m) => m.downloadPlayerCard(ov, r, lang))}>
                   <Icon name="trophy-cup" size={14} color="var(--accent)" />{t('Save Card PNG')}
                 </button>
               )}
@@ -124,7 +132,7 @@ export default function RatingsPanel({ sid, maps, last, tick, prefetched, ov }) 
         <div className="card">
           <h3><Icon name="radar-sweep" color="var(--accent)" />{t('5-Pillar Skill Radar')}
             <span className="hint">
-              <select value={cmp} onChange={(e) => setCmp(e.target.value)} style={{ fontSize: '.78rem', padding: '3px 8px' }}>
+              <select value={cmp} onFocus={loadPlayers} onMouseEnter={loadPlayers} onChange={(e) => setCmp(e.target.value)} style={{ fontSize: '.78rem', padding: '3px 8px' }}>
                 <option value="lobby">{t('vs Lobby average')}</option>
                 {Object.entries(bm).map(([k, v]) => (
                   <option key={k} value={k}>vs {zh ? v.label_zh : v.label}</option>

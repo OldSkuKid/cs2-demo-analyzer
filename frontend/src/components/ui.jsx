@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import Icon from './Icon'
 
 export const ratingColor = (r) => r == null ? '#5b6577' : r >= 1.3 ? '#51cf66' : r >= 1.1 ? '#94d82d' : r >= 0.95 ? '#ffd43b' : r >= 0.8 ? '#ff922b' : '#ff6b6b'
@@ -39,3 +40,22 @@ export function Bar({ value, max = 1, color = 'var(--accent)' }) {
 export function Spinner() { return <div className="spin" /> }
 export function Empty({ children }) { return <div className="empty">{children}</div> }
 export const sideChip = (s) => <span className={`chip ${s === 'T' ? 't' : 'ct'}`}>{s}</span>
+
+export function LazyDetails({ open: initOpen = false, summary, className = 'card', style, children }) {
+  const [open, setOpen] = useState(Boolean(initOpen))
+  const [mounted, setMounted] = useState(Boolean(initOpen))
+  useEffect(() => {
+    if (initOpen) { setOpen(true); setMounted(true) }
+  }, [initOpen])
+  return (
+    <details className={className} style={style} open={open}
+      onToggle={(e) => {
+        const isOpen = e.currentTarget.open
+        setOpen(isOpen)
+        if (isOpen) setMounted(true)
+      }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 750 }}>{summary}</summary>
+      {mounted && children}
+    </details>
+  )
+}
