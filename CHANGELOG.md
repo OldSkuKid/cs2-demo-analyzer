@@ -28,6 +28,7 @@ Any version change re-parses demos and re-imports the history automatically on f
 - **Partial Demo Replacement (#11):** Finished downloads replace earlier truncated imports cleanly (`match_id` by file stem + `file_size` change detection) instead of skipping or duplicating matches, and match API caching tracks `MAX(added_at)`.
 - Opening a match where the default player did not play renders cleanly without focus instead of failing lookup.
 - Fixed Replay HUD frame lookup at round end and `?t=` deep-link jump state when switching rounds.
+- Removed unused root screenshot PNGs (`maps-callouts.png`, `place-hover.png`) from the repository and release archive.
 
 ## [1.5.0] - 2026-12-05
 
