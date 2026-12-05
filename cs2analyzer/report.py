@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from . import __version__
+from . import ANALYSIS_VERSION
 from .analysis import build_timelines, player_stats, prepare, team_scores
 from .insights import generate_insights
 
@@ -68,7 +68,7 @@ def analyze(data, player: str | None = None, cfg: dict | None = None, prepared=N
         insights = generate_insights(p, sid)
     t_wins = int((p.rounds["winner"] == "T").sum())
     report = {
-        "analyzer_version": __version__,
+        "analyzer_version": ANALYSIS_VERSION,
         "map": data.map_name,
         "source": data.source,
         "server": data.header.get("server_name"),
@@ -143,7 +143,7 @@ def build_base_report(p, stats: pd.DataFrame | None = None, aim_cache=None, ut_d
     t_wins = int((p.rounds["winner"] == "T").sum())
     ts = team_scores(p)
     return _clean({
-        "analyzer_version": __version__,
+        "analyzer_version": ANALYSIS_VERSION,
         "map": p.data.map_name,
         "source": p.data.source,
         "server": p.data.header.get("server_name"),
@@ -213,7 +213,7 @@ def materialize_report(base: dict, player: str | None = None) -> dict:
 
     focus_name = None if sid is None else next((r["name"] for r in sb if r["steamid"] == sid), None)
     return {
-        "analyzer_version": base.get("analyzer_version", __version__),
+        "analyzer_version": base.get("analyzer_version", ANALYSIS_VERSION),
         "map": map_name,
         "source": base.get("source"),
         "server": base.get("server"),

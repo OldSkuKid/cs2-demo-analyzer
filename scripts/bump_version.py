@@ -6,7 +6,7 @@ The version lives in cs2analyzer/__init__.py (pyproject.toml reads it from there
 frontend/package.json and adds an empty section for the new version at the top of CHANGELOG.md.
 Versions follow semantic versioning: MAJOR.MINOR.PATCH
   PATCH  bug fixes only
-  MINOR  new features or changed analysis (the parse cache and the history DB re-import on any version change)
+  MINOR  new features or changed analysis. Also bump ANALYSIS_VERSION in cs2analyzer/__init__.py when stored analysis output changes (that re-analyzes every match once; parsed demos are reused).
   MAJOR  breaking changes (for example a history DB that can't be migrated)
 """
 from __future__ import annotations

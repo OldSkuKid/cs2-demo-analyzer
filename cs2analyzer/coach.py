@@ -233,6 +233,7 @@ def _fmt_clip(r, caption_en: str, caption_zh: str, wpa_delta: float | None = Non
     }
 
 
+MIN_ROUNDS_LOST = 0.1     # a coach card must cost at least this many rounds per match
 GREED_MIN_EVENTS = 4      # at least this many real re-peeks (and >= a third of the matches)
 GREED_MIN_KILLS = 30      # enough kills for a rate per kill to mean something
 GREED_LOBBY_RATIO = 1.25  # and more often per kill than the other players in the same matches
@@ -267,6 +268,13 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
 
     fixes = []
     strengths = []
+
+    def died_cost(df) -> tuple[float, float]:
+        """Real cost of the deaths in df (rows with match_id/round, died=True): (summed win-chance %, rounds per match)."""
+        if df is None or not len(df):
+            return 0.0, 0.0
+        tot = sum(abs(imp_map.get((r.match_id, int(r.round), sid), 14.0)) for r in df.drop_duplicates(["match_id", "round"]).itertuples(index=False))
+        return tot, round(tot / 100.0 / n_matches, 2)
 
     pr_win_set = {(r.match_id, int(r.round)) for r in pr[pr["won"].fillna(False).astype(bool)].itertuples(index=False)} if len(pr) else set()
     me_deaths = deaths[deaths["steamid"] == sid].copy() if len(deaths) else pd.DataFrame()
@@ -304,7 +312,9 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
         if flagged:
             total_wpa_cost = sum(x[2] for x in greeds)
             avg_cost = total_wpa_cost / len(greeds)
-            rnds_lost = round((total_wpa_cost / 100.0) / n_matches, 2)
+            # only the part above the lobby's rate is a leak of yours
+            excess = max(0.0, (my_rate - lobby_rate) / my_rate) if my_rate else 0.0
+            rnds_lost = round((total_wpa_cost * excess / 100.0) / n_matches, 2)
             rate_val = round(len(greeds) / n_matches, 2)
             bad_clips = [_fmt_clip({"match_id": dr.match_id, "map": dr.map, "round": dr.round, "t": dr.t, "place": dr.place},
                                    (f"Kill at {kt:.0f}s, then stepped out again and died at {dr.t:.0f}s" if kt is not None
@@ -318,7 +328,7 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
             fixes.append({
                 "key": "greed_repeek", "metric_key": "greed_repeek", "unit": "/場",
                 "current_val": rate_val, "target_val": round(max(0.2, rate_val * 0.4), 1), "direction": "lower",
-                "wpa_cost": round(total_wpa_cost / rounds, 2), "rounds_lost_per_match": max(0.25, rnds_lost),
+                "wpa_cost": round(total_wpa_cost / rounds, 2), "rounds_lost_per_match": rnds_lost,
                 "title": f"Re-peeking after a kill ({len(greeds)} times in {n_matches} matches)",
                 "title_zh": f"拿殺後「貪第二槍」（{n_matches} 場 {len(greeds)} 次）",
                 "why": (f"{len(ak)} times you died within 5.5 s of your own kill. The replay shows you stepped out again "
@@ -346,27 +356,32 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
         lob_rnds = max(1, int(db.q(f"SELECT COALESCE(SUM(rounds),0) r FROM player_matches WHERE match_id IN ({ids}) AND steamid <> ?", [sid])["r"][0]))
         lob_adv_pct = round(100.0 * len(lob_d) / lob_rnds, 1)
         if len(adv_d) >= max(4, n_matches) and adv_pct >= max(8.0, lob_adv_pct + 2.0):
-            cost = sum(imp_map.get((r.match_id, int(r.round), sid), 14.0) for r in adv_d.itertuples(index=False))
-            rnds_lost = round((cost / 100.0) / n_matches, 2)
+            cost = sum(abs(imp_map.get((r.match_id, int(r.round), sid), 14.0)) for r in adv_d.itertuples(index=False))
+            excess = max(0.0, (adv_pct - lob_adv_pct) / adv_pct) if adv_pct else 0.0
+            rnds_lost = round((cost * excess / 100.0) / n_matches, 2)
             bad_clips = [_fmt_clip(r, f"{int(r['team_alive'])}v{int(r['enemy_alive'])} death, not traded ({callout(r['map'], r['place'], 'en') or '?'})",
-                                   f"{int(r['team_alive'])}打{int(r['enemy_alive'])} 人數優勢孤立陣亡（{callout(r['map'], r['place'], 'zh') or '?'}）",
+                                   f"{int(r['team_alive'])}打{int(r['enemy_alive'])} 人數佔優時陣亡，沒人換回（{callout(r['map'], r['place'], 'zh') or '?'}）",
                                    -imp_map.get((r["match_id"], int(r["round"]), sid), 14.0)) for _, r in adv_d.head(2).iterrows()]
             good_clips = []
             if len(me_kills):
-                win_k = [r for r in me_kills.itertuples(index=False) if (r.match_id, int(r.round)) in pr_win_set]
+                # a kill YOU made while your team was already ahead (from your victim's side: enemy_alive = your team)
+                ahead = (pd.to_numeric(me_kills["enemy_alive"], errors="coerce") > pd.to_numeric(me_kills["team_alive"], errors="coerce"))
+                win_k = [r for r in me_kills[ahead].itertuples(index=False) if (r.match_id, int(r.round)) in pr_win_set]
                 if win_k:
                     g0 = win_k[0]
                     good_clips.append(_fmt_clip({"match_id": g0.match_id, "map": g0.map, "round": g0.round, "t": g0.t, "place": g0.place},
-                                                f"Closed advantage cleanly from {callout(g0.map, g0.place, 'en') or 'hold'}",
-                                                f"優勢局穩住架槍收下擊殺（{callout(g0.map, g0.place, 'zh') or '架點'}）"))
+                                                f"Got a kill while ahead and won the round ({callout(g0.map, g0.place, 'en') or '?'})",
+                                                f"人數佔優時拿下擊殺，最後贏下這局（{callout(g0.map, g0.place, 'zh') or '?'}）"))
             fixes.append({
                 "key": "advantage_throw", "metric_key": "advantage_throw", "unit": "%",
                 "current_val": adv_pct, "target_val": round(max(4.0, lob_adv_pct), 1), "direction": "lower",
-                "wpa_cost": round(cost / rounds, 2), "rounds_lost_per_match": max(0.3, rnds_lost),
+                "wpa_cost": round(cost / rounds, 2), "rounds_lost_per_match": rnds_lost,
                 "title": f"Man-advantage solo deaths ({adv_pct:.1f}% of rounds vs {lob_adv_pct:.1f}% lobby)",
-                "title_zh": f"人數優勢白給送回均勢（{adv_pct:.1f}% 回合 vs 全場 {lob_adv_pct:.1f}%）",
-                "why": f"You died {len(adv_d)} times while your team had more players alive, without the death being traded back.",
-                "why_zh": f"在隊伍人數佔優（5v4/4v3/4v2）時陣亡且對手沒被換掉 {len(adv_d)} 次，把多打少的優勢送回均勢。",
+                "title_zh": f"人數佔優時陣亡又沒人換回（你 {adv_pct:.1f}% 回合，同場其他人 {lob_adv_pct:.1f}%）",
+                "why": (f"In {len(adv_d)} of your {rounds} rounds you died while your team had more players alive and nobody traded "
+                        f"your killer ({adv_pct:.1f}%; others in your matches: {lob_adv_pct:.1f}%)."),
+                "why_zh": (f"你 {rounds} 個回合裡有 {len(adv_d)} 次是在隊伍人數佔優（例如 5 打 4、4 打 3）時陣亡，而且對手沒被換掉"
+                           f"（{adv_pct:.1f}%，同場其他人 {lob_adv_pct:.1f}%），等於把多打少送回均勢。"),
                 "action": "Whenever HUD shows +1 player alive, play crossfire with a teammate — never hunt solo past choke points.",
                 "action_zh": "只要隊伍領先 1 人以上，就跟隊友架交叉火力，不要一個人跨出安全區找人。",
                 "film_room": {"mistakes": bad_clips, "good_contrast": good_clips},
@@ -375,21 +390,33 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
     # C. Map × Side × Place Early Death without Utility
     if len(me_deaths):
         early_d = me_deaths[me_deaths["t"] <= 20.0]
-        if len(early_d) >= max(5, n_matches):
-            ut_set = {(r.match_id, int(r.round)) for r in ut.itertuples(index=False)} if len(ut) else set()
-            dry_early = early_d[[(r.match_id, int(r.round)) not in ut_set for r in early_d.itertuples(index=False)]]
+        # the same rate for everybody else in your matches, so the number has something to be compared with
+        lob_early = deaths[(deaths["steamid"] != sid) & (deaths["t"] <= 20.0)] if len(deaths) else deaths
+        lob_rnds = max(1, int(db.q(f"SELECT COALESCE(SUM(rounds),0) r FROM player_matches WHERE match_id IN ({ids}) AND steamid <> ?", [sid])["r"][0]))
+        lob_pct = round(100.0 * len(lob_early) / lob_rnds, 1)
+        pct_early = round(100.0 * len(early_d) / rounds, 1)
+        if len(early_d) >= max(5, n_matches) and pct_early >= lob_pct * 1.15:
+            # "dry" = you had not thrown any utility yet in that round when you died
+            first_ut = (ut.groupby(["match_id", "round"])["t"].min().to_dict() if len(ut) and "t" in ut.columns else {})
+            def _dry(r):
+                ft = first_ut.get((r.match_id, int(r.round)))
+                return ft is None or float(ft) > float(r.t)
+            dry_early = early_d[[_dry(r) for r in early_d.itertuples(index=False)]]
             worst = early_d.groupby(["map", "side", "place"], dropna=False).size().sort_values(ascending=False)
             top_k = worst.index[0]
             mp_w, sd_w, pl_w = top_k
             cnt_w = int(worst.iloc[0])
-            pct_early = round(100.0 * len(early_d) / rounds, 1)
-            cost = sum(imp_map.get((r.match_id, int(r.round), sid), 16.0) for r in early_d.itertuples(index=False))
-            rnds_lost = round((cost / 100.0) / n_matches, 2)
-            bad_sub = early_d[(early_d["map"] == mp_w) & (early_d["side"] == sd_w)]
-            if len(bad_sub) < 2:
-                bad_sub = early_d
-            bad_clips = [_fmt_clip(r, f"{r['side']} early death at {r['t']:.0f}s ({callout(r['map'], r['place'], 'en') or '?'})",
-                                   f"{r['side']} 方 {r['t']:.0f}s 開局乾拉暴斃（{callout(r['map'], r['place'], 'zh') or '?'}）",
+            cost = sum(abs(imp_map.get((r.match_id, int(r.round), sid), 16.0)) for r in early_d.itertuples(index=False))
+            excess = max(0.0, (pct_early - lob_pct) / pct_early) if pct_early else 0.0
+            rnds_lost = round((cost * excess / 100.0) / n_matches, 2)
+            # example clips come from the spot the card names (same map, side and place), never from elsewhere
+            bad_sub = early_d[(early_d["map"] == mp_w) & (early_d["side"] == sd_w)
+                              & ((early_d["place"] == pl_w) if pd.notna(pl_w) else early_d["place"].isna())]
+            bad_sub = bad_sub.assign(_dry=[_dry(r) for r in bad_sub.itertuples(index=False)]).sort_values("_dry", ascending=False)
+            bad_clips = [_fmt_clip(r, (f"{r['side']} died at {r['t']:.0f}s at {callout(r['map'], r['place'], 'en') or '?'}"
+                                       + (", no utility thrown yet" if r["_dry"] else "")),
+                                   (f"{r['side']} 方第 {r['t']:.0f} 秒在 {callout(r['map'], r['place'], 'zh') or '?'} 陣亡"
+                                    + ("，還沒丟任何道具" if r["_dry"] else "")),
                                    -imp_map.get((r["match_id"], int(r["round"]), sid), 16.0)) for _, r in bad_sub.head(2).iterrows()]
             good_pr = pr[(pr["map"] == mp_w) & (pr["side"] == sd_w) & (pr["won"].fillna(False).astype(bool))
                          & ((~pr["died"].fillna(False).astype(bool)) | (pd.to_numeric(pr["death_t"], errors="coerce").fillna(999) > 35))
@@ -398,21 +425,24 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
             if len(good_pr):
                 gr = good_pr.iloc[0]
                 gt = float(ut[(ut["match_id"] == gr["match_id"]) & (ut["round"] == gr["round"])]["t"].min()) if len(ut[(ut["match_id"] == gr["match_id"]) & (ut["round"] == gr["round"])]) else 18.0
-                good_clips.append(_fmt_clip({"match_id": gr["match_id"], "map": mp_w, "round": int(gr["round"]), "t": gt, "place": pl_w},
+                good_clips.append(_fmt_clip({"match_id": gr["match_id"], "map": mp_w, "round": int(gr["round"]), "t": gt, "place": None},
                                             f"Stayed disciplined past 35s on {map_label(mp_w, 'en')} {sd_w} and won",
                                             f"同一張圖穩住過前 35 秒再打（{int(gr['kills'])} 殺贏下這局）"))
             m_key = "early_t" if sd_w == "T" else "early_ct"
             pl_zh = callout(mp_w, pl_w, "zh") or "?"
             pl_en = callout(mp_w, pl_w, "en") or "?"
-            dry_note_zh = f"，其中 {len(dry_early)} 次連一顆道具都沒丟" if len(dry_early) >= 3 else ""
+            dry_note_zh = f"，其中 {len(dry_early)} 次死前還沒丟任何道具" if len(dry_early) >= 3 else ""
+            dry_note_en = f", {len(dry_early)} of them before throwing any utility" if len(dry_early) >= 3 else ""
             fixes.append({
                 "key": "early_dry_peek", "metric_key": m_key, "unit": "%",
                 "current_val": pct_early, "target_val": round(max(6.0, pct_early * 0.6), 1), "direction": "lower",
-                "wpa_cost": round(cost / rounds, 2), "rounds_lost_per_match": max(0.35, rnds_lost),
+                "wpa_cost": round(cost / rounds, 2), "rounds_lost_per_match": rnds_lost,
                 "title": f"Early dry deaths centered on {map_label(mp_w, 'en')} {sd_w} {pl_en}",
                 "title_zh": f"開局 20 秒內暴斃集中在 {map_label(mp_w, 'zh')} {sd_w} {pl_zh}（{cnt_w} 次）",
-                "why": f"You died ≤20s in {len(early_d)} rounds ({pct_early:.1f}% total), led by {map_label(mp_w, 'en')} {sd_w} {pl_en}.",
-                "why_zh": f"全場前 20 秒內陣亡共 {len(early_d)} 次（佔所有回合 {pct_early:.1f}%{dry_note_zh}），最常出事點是 {map_label(mp_w, 'zh')} {sd_w} {pl_zh}。",
+                "why": (f"In your {n_matches} matches you died in the first 20 s of {len(early_d)} rounds ({pct_early:.1f}% of your rounds{dry_note_en}); "
+                        f"the other players in those matches: {lob_pct:.1f}%. The most common spot: {map_label(mp_w, 'en')} {sd_w} {pl_en} ({cnt_w} times)."),
+                "why_zh": (f"你這 {n_matches} 場裡，開局 20 秒內陣亡 {len(early_d)} 次（佔你回合的 {pct_early:.1f}%{dry_note_zh}）；"
+                           f"同場其他玩家是 {lob_pct:.1f}%。最常出事的位置是 {map_label(mp_w, 'zh')} {sd_w} {pl_zh}（{cnt_w} 次）。"),
                 "action": f"On {map_label(mp_w, 'en')} {sd_w}, use a flash/smoke before fighting {pl_en} or shift timing back past 25s.",
                 "action_zh": f"打 {map_label(mp_w, 'zh')} {sd_w} 時，進 {pl_zh} 前必須先配閃／煙，或故意慢 10 秒等敵方道具與重心過後再接槍。",
                 "film_room": {"mistakes": bad_clips, "good_contrast": good_clips},
@@ -429,33 +459,42 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
         if len(cr_close) >= 5 and len(cr_long) >= 5:
             win_c = 100.0 * float(cr_close["killed"].fillna(False).astype(bool).mean())
             win_l = 100.0 * float(cr_long["killed"].fillna(False).astype(bool).mean())
-            win_nl = 100.0 * float(no_long["killed"].fillna(False).astype(bool).mean()) if len(no_long) >= 5 else 45.0
+            win_nl = 100.0 * float(no_long["killed"].fillna(False).astype(bool).mean()) if len(no_long) >= 10 else None
             crouch_long_pct = round(100.0 * float(rf[rf["long"]]["crouch_spray"].fillna(False).astype(bool).mean()), 1)
             if win_c >= 48.0 and win_l + 10.0 <= win_c:
                 strengths.append({
                     "en": f"Close-range crouch sprays (<13m) win {win_c:.0f}% of fights — keep that instinct close up!",
                     "zh": f"近距離（<13m）蹲掃對槍勝率高達 {win_c:.0f}%，這是你的近戰強項，不用改掉。",
                 })
-            if crouch_long_pct >= 28.0 and (win_l < win_nl - 4.0 or win_l < 38.0):
-                loss_est = round(len(cr_long) * 0.14 / n_matches, 2)
+            if crouch_long_pct >= 28.0 and win_nl is not None and win_l <= win_nl - 5.0:
+                # fights that standing would have won on top: (standing win% - crouch win%) of your crouch fights,
+                # each costing what your crouch-spray deaths cost on average
+                died_c = cr_long[cr_long["died"].fillna(False).astype(bool)]
+                cost_all, _ = died_cost(died_c)
+                cost_tot = cost_all / max(1, len(died_c)) * len(cr_long) * (win_nl - win_l) / 100.0
+                loss_est = round(cost_tot / 100.0 / n_matches, 2)
                 bad_c = cr_long[cr_long["died"].fillna(False).astype(bool)].head(2)
-                good_c = no_long[no_long["killed"].fillna(False).astype(bool)].head(1)
+                good_c = no_long[no_long["killed"].fillna(False).astype(bool) & ~no_long["first_moving"].fillna(False).astype(bool)].head(1)
                 bad_clips = [_fmt_clip({"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": r.t, "place": None},
                                        f"Long-range ({r.dist*0.0254:.0f}m) crouch spray lost at {r.t:.0f}s",
-                                       f"遠距離（{r.dist*0.0254:.0f}m）一開槍就蹲著掃被秒（{r.t:.0f}s）")
+                                       f"遠距離（{r.dist*0.0254:.0f}m）蹲著掃射，這次對槍陣亡（{r.t:.0f}s）")
                              for r in bad_c.itertuples(index=False)]
                 good_clips = [_fmt_clip({"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": r.t, "place": None},
                                         f"Long-range ({r.dist*0.0254:.0f}m) standing burst won cleanly",
-                                        f"遠距離（{r.dist*0.0254:.0f}m）保持站姿急停點射收下擊殺")
+                                        f"遠距離（{r.dist*0.0254:.0f}m）站著、停穩再開槍，拿下擊殺")
                               for r in good_c.itertuples(index=False)]
                 fixes.append({
                     "key": "crouch_long", "metric_key": "crouch_long", "unit": "%",
                     "current_val": crouch_long_pct, "target_val": round(max(12.0, crouch_long_pct * 0.5), 1), "direction": "lower",
-                    "wpa_cost": round(loss_est * 3.0, 2), "rounds_lost_per_match": max(0.2, loss_est),
+                    "wpa_cost": round(cost_tot / rounds, 2), "rounds_lost_per_match": loss_est,
                     "title": f"Long-range crouch-spraying ({win_l:.0f}% win vs {win_nl:.0f}% standing, while close crouch wins {win_c:.0f}%)",
-                    "title_zh": f"遠距離（≥22m）習慣蹲掃僅贏 {win_l:.0f}%（站著急停 {win_nl:.0f}%，近戰蹲掃反而贏 {win_c:.0f}%）",
-                    "why": "Crouch-spraying works for you close up, but at ≥22m locking in place with Ctrl makes your head an easy target.",
-                    "why_zh": "數據分拆顯示你近距離蹲掃很強，但超過 22 公尺立刻蹲下會讓自己變定點靶，無法靠 AD 橫移重置準星。",
+                    "title_zh": f"遠距離（≥22m）蹲掃只拿下 {win_l:.0f}% 的對槍（站著打 {win_nl:.0f}%，近距離蹲掃 {win_c:.0f}%）",
+                    "why": (f"Your fights where you got the kill: long-range crouch spray {win_l:.0f}% ({len(cr_long)} fights), long-range standing "
+                            f"{win_nl:.0f}% ({len(no_long)} fights), close-range crouch spray {win_c:.0f}% ({len(cr_close)} fights). "
+                            f"You crouch in {crouch_long_pct:.0f}% of your long-range sprays."),
+                    "why_zh": (f"你自己的對槍擊殺率：遠距離蹲掃 {win_l:.0f}%（{len(cr_long)} 次）、遠距離站著打 {win_nl:.0f}%（{len(no_long)} 次）、"
+                               f"近距離蹲掃 {win_c:.0f}%（{len(cr_close)} 次）。你遠距離掃射時有 {crouch_long_pct:.0f}% 會蹲下。"
+                               f"近距離蹲掃對你有用，遠距離蹲下反而讓你變成定點靶。"),
                     "action": "Break long-range duels into 2–3 bullet AD strafe-bursts; only commit Ctrl inside 13m.",
                     "action_zh": "對 22m 外長距離只打 2–3 發急停短點＋橫移，把蹲掃留給 13m 內近距離拚搶。",
                     "film_room": {"mistakes": bad_clips, "good_contrast": good_clips},
@@ -475,23 +514,28 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
             spots = spots[(spots["n"] >= 6) & (spots["pa"] >= max(overall_pa + 1.4, 4.0))].sort_values(["pa", "n"], ascending=[False, False])
             if len(spots):
                 sp = spots.iloc[0]
-                loss_est = round(float(sp["n"]) * 0.12 / n_matches, 2)
                 sub_b = jp[(jp["map"] == sp["map"]) & (jp["place"] == sp["place"])].sort_values("pre_aim_deg", ascending=False)
+                cost_tot, loss_est = died_cost(sub_b[sub_b["died"].fillna(False).astype(bool)])
+                # examples: fights at this spot where your crosshair was at least as far off as the typical value the
+                # card quotes; ones you died in first
+                off = sub_b[sub_b["pre_aim_deg"] >= float(sp["pa"])].copy()
+                off["died_b"] = off["died"].fillna(False).astype(bool)
+                off = off.sort_values(["died_b", "pre_aim_deg"], ascending=[False, False])
                 bad_clips = [_fmt_clip({"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": r.t, "place": r.place},
-                                       f"Pre-aim off by {r.pre_aim_deg:.1f}° before peek at {callout(r.map, r.place, 'en')}",
-                                       f"在 {callout(r.map, r.place, 'zh')} 拉出前預瞄誤差達 {r.pre_aim_deg:.1f}°")
-                             for r in sub_b[sub_b["died"].fillna(False).astype(bool)].head(2).itertuples(index=False)]
+                                       f"Pre-aim off by {r.pre_aim_deg:.1f}° at {callout(r.map, r.place, 'en')}" + (", died" if r.died_b else ""),
+                                       f"在 {callout(r.map, r.place, 'zh')} 開槍前準星偏 {r.pre_aim_deg:.1f}°" + ("，這次對槍陣亡" if r.died_b else ""))
+                             for r in off.head(2).itertuples(index=False)]
                 good_b = b_pa[(b_pa["map"] == sp["map"]) & (b_pa["killed"].fillna(False).astype(bool)) & (b_pa["pre_aim_deg"] <= 2.5)]
                 good_clips = [_fmt_clip({"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": r.t, "place": None},
                                         f"Clean {r.pre_aim_deg:.1f}° pre-aim entry kill",
-                                        f"預瞄誤差僅 {r.pre_aim_deg:.1f}°，拉出直接爆頭/秒殺")
+                                        f"預瞄誤差只有 {r.pre_aim_deg:.1f}°，拿下擊殺")
                               for r in good_b.head(1).itertuples(index=False)]
                 fixes.append({
                     "key": "preaim_blindspot", "metric_key": "pre_aim", "unit": "°",
                     "current_val": round(overall_pa, 1), "target_val": round(max(1.8, overall_pa - 0.6), 1), "direction": "lower",
-                    "wpa_cost": round(loss_est * 2.5, 2), "rounds_lost_per_match": max(0.2, loss_est),
+                    "wpa_cost": round(cost_tot / rounds, 2), "rounds_lost_per_match": loss_est,
                     "title": f"Pre-aim blindspot at {map_label(sp['map'], 'en')} {callout(sp['map'], sp['place'], 'en')} ({sp['pa']:.1f}° vs {overall_pa:.1f}° avg)",
-                    "title_zh": f"特定點位預瞄盲區：{map_label(sp['map'], 'zh')} {callout(sp['map'], sp['place'], 'zh')} 誤差 {sp['pa']:.1f}°（你平時僅 {overall_pa:.1f}°）",
+                    "title_zh": f"特定點位預瞄偏差大：{map_label(sp['map'], 'zh')} {callout(sp['map'], sp['place'], 'zh')} 開槍前準星通常偏 {sp['pa']:.1f}°（你整體 {overall_pa:.1f}°）",
                     "why": f"Your overall pre-aim is {overall_pa:.1f}°, but at {map_label(sp['map'], 'en')} {callout(sp['map'], sp['place'], 'en')} ({int(sp['n'])} fights) your crosshair starts {sp['pa']:.1f}° off target.",
                     "why_zh": f"你整體預瞄只有 {overall_pa:.1f}° 很穩定，但在 {map_label(sp['map'], 'zh')} {callout(sp['map'], sp['place'], 'zh')}（{int(sp['n'])} 次交戰）拉出來前準星偏離常規頭線 {sp['pa']:.1f}°。",
                     "action": f"Practice prefire angles specifically around {callout(sp['map'], sp['place'], 'en')} so your crosshair meets the corner before peeking.",
@@ -511,29 +555,35 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
                 st_fights = acc_b[~acc_b["first_moving"].fillna(False).astype(bool)]
                 mv_w = 100.0 * float(mv_fights["killed"].fillna(False).astype(bool).mean()) if len(mv_fights) else 0.0
                 st_w = 100.0 * float(st_fights["killed"].fillna(False).astype(bool).mean()) if len(st_fights) else 0.0
-                loss_est = round(len(mv_fights) * 0.08 / n_matches, 2)
-                # only a leak when the numbers show it: enough fights both ways, and moving actually wins fewer
-                if len(mv_fights) < 10 or len(st_fights) < 10 or round(mv_w) >= round(st_w):
+                died_m = mv_fights[mv_fights["died"].fillna(False).astype(bool)]
+                cost_all, _ = died_cost(died_m)
+                cost_tot = cost_all / max(1, len(died_m)) * len(mv_fights) * max(0.0, st_w - mv_w) / 100.0
+                loss_est = round(cost_tot / 100.0 / n_matches, 2)
+                # only a leak when the numbers show it: enough fights both ways, and moving clearly wins fewer
+                if len(mv_fights) < 10 or len(st_fights) < 10 or st_w - mv_w < 5.0:
                     mv_fights = None
             if mv_pct >= max(36.0, lob_mv + 4.0) and mv_fights is not None:
                 fixes.append({
                     "key": "first_moving", "metric_key": "first_moving", "unit": "%",
                     "current_val": mv_pct, "target_val": round(max(24.0, lob_mv - 2.0), 1), "direction": "lower",
-                    "wpa_cost": round(loss_est * 3.0, 2), "rounds_lost_per_match": max(0.2, loss_est),
+                    "wpa_cost": round(cost_tot / rounds, 2), "rounds_lost_per_match": loss_est,
                     "title": f"Opening shots fired while moving ({mv_pct:.0f}% vs {lob_mv:.0f}% lobby)",
-                    "title_zh": f"未急停搶開第一槍偏高（{mv_pct:.0f}% vs 全場 {lob_mv:.0f}%）",
-                    "why": f"Your win rate is {st_w:.0f}% when properly counter-strafed vs only {mv_w:.0f}% when shooting while moving.",
-                    "why_zh": f"有急停時你的對槍勝率是 {st_w:.0f}%，沒急停直接開槍只有 {mv_w:.0f}%。",
+                    "title_zh": f"沒停穩就開第一槍偏多（你 {mv_pct:.0f}%，同場其他人 {lob_mv:.0f}%）",
+                    "why": (f"When you stopped before the first shot you got the kill in {st_w:.0f}% of fights ({len(st_fights)}); "
+                            f"when you fired while moving, {mv_w:.0f}% ({len(mv_fights)})."),
+                    "why_zh": f"第一槍前有停穩：對槍擊殺率 {st_w:.0f}%（{len(st_fights)} 次）；移動中就開槍：只有 {mv_w:.0f}%（{len(mv_fights)} 次）。",
                     "action": "Tap the opposite strafe key cleanly before clicking mouse 1; shoot slightly later with 100% accuracy.",
                     "action_zh": "寧願晚開 60 毫秒，也要確保鬆開或反按方向鍵停穩再點第一發。",
                     "film_room": {"mistakes": [_fmt_clip({"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": r.t, "place": None},
-                                                         f"Shot moving with {weapon_label(r.weapon)} and lost fight", f"{weapon_label(r.weapon)} 沒急停開槍錯失第一發並陣亡")
+                                                         f"Shot moving with {weapon_label(r.weapon)} and died", f"{weapon_label(r.weapon)} 沒停穩就開槍，這次對槍陣亡")
                                               for r in mv_fights[mv_fights["died"].fillna(False).astype(bool)].head(2).itertuples(index=False)],
                                   "good_contrast": [_fmt_clip({"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": r.t, "place": None},
-                                                              f"Stopped cleanly -> {weapon_label(r.weapon)} kill", f"{weapon_label(r.weapon)} 急停停穩一發收下擊殺")
+                                                              f"Stopped cleanly -> {weapon_label(r.weapon)} kill", f"{weapon_label(r.weapon)} 停穩後開槍，拿下擊殺")
                                                     for r in st_fights[st_fights["killed"].fillna(False).astype(bool)].head(1).itertuples(index=False)]},
                 })
 
+    # a card is only a "root cause" when it really costs rounds: under 0.1 round per match it is noise
+    fixes = [f for f in fixes if (f.get("rounds_lost_per_match") or 0) >= MIN_ROUNDS_LOST]
     fixes.sort(key=lambda x: -x["rounds_lost_per_match"])
     return fixes[:5], strengths
 
@@ -774,12 +824,19 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
             "en": f"CT duo hold with {dh['name']} at {callout(map_name, dh['place'], 'en')}: {dh['win_pct']:.0f}% round win ({dh['rounds']} rounds).",
             "zh": f"CT 跟 {dh['name']} 雙排守 {callout(map_name, dh['place'], 'zh')}：勝率 {dh['win_pct']:.0f}%（{dh['rounds']} 回合）。",
         })
-    elif [x for x in (syn.get("teammates") or []) if x.get("matches", 0) >= 3]:
-        tm = [x for x in syn["teammates"] if x.get("matches", 0) >= 3][0]
-        utility_duo.append({
-            "en": f"Queued {tm['matches']} matches with {tm['name']} ({tm['round_win_pct']:.0f}% round win).",
-            "zh": f"跟 {tm['name']} 同隊 {tm['matches']} 場（回合勝率 {tm['round_win_pct']:.0f}%）。",
-        })
+    else:
+        # a teammate only goes here when you actually win more rounds with them than you usually do on this map
+        sides = mdata.get("sides", [])
+        my_rounds = sum(int(x.get("rounds") or 0) for x in sides)
+        my_win = (sum((x.get("win_pct") or 0) * int(x.get("rounds") or 0) for x in sides) / my_rounds) if my_rounds else None
+        good = [x for x in (syn.get("teammates") or []) if x.get("matches", 0) >= 3 and my_win is not None
+                and (x.get("round_win_pct") or 0) >= my_win + 3]
+        if good:
+            tm = good[0]
+            utility_duo.append({
+                "en": f"With {tm['name']} ({tm['matches']} matches) you win {tm['round_win_pct']:.0f}% of rounds here, vs {my_win:.0f}% overall on this map.",
+                "zh": f"跟 {tm['name']} 同隊（{tm['matches']} 場）這張圖回合勝率 {tm['round_win_pct']:.0f}%，你這張圖平均 {my_win:.0f}%。",
+            })
 
     mantra_en = keep_doing[0]["en"] if keep_doing else f"Play disciplined spacing on {map_label(map_name, 'en')}."
     if stop_doing:
