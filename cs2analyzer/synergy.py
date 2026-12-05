@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .callouts import name as callout
+from .callouts import map_label, name as callout
 from .history import DB, player_history
 
 
@@ -211,8 +211,8 @@ def synergy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
         dh = duo_holds[0]
         takeaways.append({
             "good": dh["win_pct"] >= 55,
-            "en": f"Top CT site hold: {dh['map'].replace('de_', '')} {callout(dh['map'], dh['place'], 'en')} with {dh['name']} — {dh['win_pct']:.0f}% round win ({dh['rounds']} rounds, duo K/D {dh['duo_kd']}).",
-            "zh": f"最常雙排守點：{dh['map'].replace('de_', '')} {callout(dh['map'], dh['place'], 'zh')} 搭 {dh['name']}，{dh['rounds']} 回合勝率 {dh['win_pct']:.0f}%（雙人 K/D {dh['duo_kd']}）。",
+            "en": f"Top CT site hold: {map_label(dh['map'], 'en')} {callout(dh['map'], dh['place'], 'en')} with {dh['name']} — {dh['win_pct']:.0f}% round win ({dh['rounds']} rounds, duo K/D {dh['duo_kd']}).",
+            "zh": f"最常雙排守點：{map_label(dh['map'], 'zh')} {callout(dh['map'], dh['place'], 'zh')} 搭 {dh['name']}，{dh['rounds']} 回合勝率 {dh['win_pct']:.0f}%（雙人 K/D {dh['duo_kd']}）。",
         })
     if nemesis:
         nem = nemesis[0]

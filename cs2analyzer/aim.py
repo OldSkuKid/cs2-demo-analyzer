@@ -337,7 +337,7 @@ PEEKS = {
     "counter": ("Short peek, stopped and shot within 0.3s", "小幅拉出、停下 0.3 秒內開槍"),
     "holding": ("Holding an angle (already still)", "架點（原本就靜止）"),
     "wide": ("Wide swing, then stopped", "大拉後停下開槍"),
-    "jiggle": ("Jiggle / shoulder peek", "左右晃身（jiggle）"),
+    "jiggle": ("Jiggle / shoulder peek", "左右晃身試探"),
     "moving": ("Shot while still moving", "移動中開槍"),
 }
 

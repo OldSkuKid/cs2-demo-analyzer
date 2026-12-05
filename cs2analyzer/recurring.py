@@ -93,7 +93,6 @@ def _round_events(db: DB, mids) -> tuple[pd.DataFrame, dict]:
     pr["first_death_CT"] = pr["first_death"] & (pr["side"] == "CT")
     problems["first_death_T"] = ("First of your team to die (T)", "T 方隊上第一個陣亡", "T")
     problems["first_death_CT"] = ("First of your team to die (CT)", "CT 方隊上第一個陣亡", "CT")
-    problems["untraded"] = ("Died next to a teammate who didn't trade", "隊友就在旁邊卻沒換掉對手", None)
     problems["died_adv"] = ("Died while your team had more players", "人數優勢時陣亡", None)
     for tag, (en, zh) in DEATH_TAGS.items():
         if "tag_" + tag in pr:

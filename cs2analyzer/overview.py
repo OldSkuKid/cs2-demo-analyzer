@@ -14,7 +14,6 @@ from .recurring import recurring_problems
 PHASE_ORDER = ["0-15s", "15-30s", "30-45s", "45-60s", "60-90s", "90s+"]
 TAGS = {
     "early": ("Died in the first 20s", "開局 20 秒內陣亡"),
-    "untraded": ("Teammate nearby but no trade", "隊友在旁卻沒補到"),
     "died_with_advantage": ("Died while your team had more players", "人數優勢時陣亡"),
     "caught_facing_away": ("Killed while facing away from the killer", "被側面/背後擊殺"),
     "running": ("Killed while running (no counter-strafe)", "跑動中被擊殺（沒急停）"),

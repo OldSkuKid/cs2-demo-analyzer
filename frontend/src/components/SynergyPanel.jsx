@@ -67,7 +67,7 @@ export default function SynergyPanel({ sid, maps, last, tick }) {
 
       <div className="grid g2">
         <div className="card">
-          <h3><Icon name="skull-crossed-bones" color="var(--bad)" />{t('Toughest opponents')}</h3>
+          <h3><Icon name="skull-crossed-bones" color="var(--bad)" />{t('Toughest opponents')}<span className="hint">{t('rivals_note')}</span></h3>
           <SortTable rows={s.nemesis || []} rowKey={(r) => r.steamid} defaultSort="net" defaultDir="asc" onRowClick={(r) => nav(`/player/${r.steamid}`)}
             columns={[
               { key: 'name', label: t('Player'), num: false },
@@ -79,7 +79,7 @@ export default function SynergyPanel({ sid, maps, last, tick }) {
             ]} />
         </div>
         <div className="card">
-          <h3><Icon name="trophy-cup" color="var(--good)" />{t('Best matchups')}</h3>
+          <h3><Icon name="trophy-cup" color="var(--good)" />{t('Best matchups')}<span className="hint">{t('rivals_note')}</span></h3>
           <SortTable rows={s.best_matchups || []} rowKey={(r) => r.steamid} defaultSort="net" onRowClick={(r) => nav(`/player/${r.steamid}`)}
             columns={[
               { key: 'name', label: t('Player'), num: false },

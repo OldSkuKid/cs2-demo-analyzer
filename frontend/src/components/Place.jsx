@@ -35,7 +35,8 @@ export default function Place({ map, place, raw = true, marks, legend }) {
     setOpen({ left, top })
   }
   const c = d?.callouts?.[place]
-  const label = c ? (lang === 'zh' ? c.zh : c.en) : place
+  // never show the raw nav-mesh id (BombsiteA, SideEntrance, ...) as the name in the Chinese UI
+  const label = c ? (lang === 'zh' ? c.zh || c.en : c.en) : place
   const pts = useMemo(() => {
     if (!open || !d) return []
     const other = Object.entries(d.points).filter(([k]) => k !== place).flatMap(([, v]) => v.map(([x, y]) => ({ x, y, color: 'rgba(140,155,190,.35)', r: 1.4 })))
@@ -46,11 +47,11 @@ export default function Place({ map, place, raw = true, marks, legend }) {
   return (
     <span className="place" onMouseEnter={show} onMouseLeave={() => setOpen(null)} onClick={(e) => (open ? setOpen(null) : show(e))}>
       <span className="place-name">{label}</span>
-      {raw && c && label !== place && <span className="place-raw">{place}</span>}
+      {raw && lang !== 'zh' && c && label !== place && <span className="place-raw">{place}</span>}
       {open && map && createPortal(
         <span className="place-pop" style={{ left: open.left, top: open.top }}>
           <MapCanvas map={map} points={pts} size={220} />
-          <span className="place-hint"><b>{label}</b>{c?.hint ? ` · ${c.hint}` : ''}<br /><span className="muted">{place}</span>{legend && <><br />{legend}</>}</span>
+          <span className="place-hint"><b>{label}</b>{c?.hint ? ` · ${c.hint}` : ''}{lang !== 'zh' && <><br /><span className="muted">{place}</span></>}{legend && <><br />{legend}</>}</span>
         </span>, document.body)}
     </span>
   )

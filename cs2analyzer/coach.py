@@ -12,7 +12,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
-from .callouts import name as callout
+from .callouts import map_label, name as callout, weapon_label
 from .history import DB, player_history
 from .ratings import player_ratings
 
@@ -356,7 +356,7 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
                 gr = good_pr.iloc[0]
                 gt = float(ut[(ut["match_id"] == gr["match_id"]) & (ut["round"] == gr["round"])]["t"].min()) if len(ut[(ut["match_id"] == gr["match_id"]) & (ut["round"] == gr["round"])]) else 18.0
                 good_clips.append(_fmt_clip({"match_id": gr["match_id"], "map": mp_w, "round": int(gr["round"]), "t": gt, "place": pl_w},
-                                            f"Stayed disciplined past 35s on {mp_w.replace('de_', '')} {sd_w} and won",
+                                            f"Stayed disciplined past 35s on {map_label(mp_w, 'en')} {sd_w} and won",
                                             f"同一張圖穩住過前 35 秒再打（{int(gr['kills'])} 殺贏下這局）"))
             m_key = "early_t" if sd_w == "T" else "early_ct"
             pl_zh = callout(mp_w, pl_w, "zh") or "?"
@@ -366,12 +366,12 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
                 "key": "early_dry_peek", "metric_key": m_key, "unit": "%",
                 "current_val": pct_early, "target_val": round(max(6.0, pct_early * 0.6), 1), "direction": "lower",
                 "wpa_cost": round(cost / rounds, 2), "rounds_lost_per_match": max(0.35, rnds_lost),
-                "title": f"Early dry deaths centered on {mp_w.replace('de_', '')} {sd_w} {pl_en}",
-                "title_zh": f"開局 20 秒內暴斃集中在 {mp_w.replace('de_', '')} {sd_w} {pl_zh}（{cnt_w} 次）",
-                "why": f"You died ≤20s in {len(early_d)} rounds ({pct_early:.1f}% total), led by {mp_w.replace('de_', '')} {sd_w} {pl_en}.",
-                "why_zh": f"全場前 20 秒內陣亡共 {len(early_d)} 次（佔所有回合 {pct_early:.1f}%{dry_note_zh}），最常出事點是 {mp_w.replace('de_', '')} {sd_w} {pl_zh}。",
-                "action": f"On {mp_w.replace('de_', '')} {sd_w}, use a flash/smoke before fighting {pl_zh} or shift timing back past 25s.",
-                "action_zh": f"打 {mp_w.replace('de_', '')} {sd_w} 時，進 {pl_zh} 前必須先配閃／煙，或故意慢 10 秒等敵方道具與重心過後再接槍。",
+                "title": f"Early dry deaths centered on {map_label(mp_w, 'en')} {sd_w} {pl_en}",
+                "title_zh": f"開局 20 秒內暴斃集中在 {map_label(mp_w, 'zh')} {sd_w} {pl_zh}（{cnt_w} 次）",
+                "why": f"You died ≤20s in {len(early_d)} rounds ({pct_early:.1f}% total), led by {map_label(mp_w, 'en')} {sd_w} {pl_en}.",
+                "why_zh": f"全場前 20 秒內陣亡共 {len(early_d)} 次（佔所有回合 {pct_early:.1f}%{dry_note_zh}），最常出事點是 {map_label(mp_w, 'zh')} {sd_w} {pl_zh}。",
+                "action": f"On {map_label(mp_w, 'en')} {sd_w}, use a flash/smoke before fighting {pl_en} or shift timing back past 25s.",
+                "action_zh": f"打 {map_label(mp_w, 'zh')} {sd_w} 時，進 {pl_zh} 前必須先配閃／煙，或故意慢 10 秒等敵方道具與重心過後再接槍。",
                 "film_room": {"mistakes": bad_clips, "good_contrast": good_clips},
             })
 
@@ -447,12 +447,12 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
                     "key": "preaim_blindspot", "metric_key": "pre_aim", "unit": "°",
                     "current_val": round(overall_pa, 1), "target_val": round(max(1.8, overall_pa - 0.6), 1), "direction": "lower",
                     "wpa_cost": round(loss_est * 2.5, 2), "rounds_lost_per_match": max(0.2, loss_est),
-                    "title": f"Pre-aim blindspot at {sp['map'].replace('de_', '')} {callout(sp['map'], sp['place'], 'en')} ({sp['pa']:.1f}° vs {overall_pa:.1f}° avg)",
-                    "title_zh": f"特定點位預瞄盲區：{sp['map'].replace('de_', '')} {callout(sp['map'], sp['place'], 'zh')} 誤差 {sp['pa']:.1f}°（你平時僅 {overall_pa:.1f}°）",
-                    "why": f"Your overall pre-aim is {overall_pa:.1f}°, but at {sp['map'].replace('de_', '')} {callout(sp['map'], sp['place'], 'en')} ({int(sp['n'])} fights) your crosshair starts {sp['pa']:.1f}° off target.",
-                    "why_zh": f"你整體預瞄只有 {overall_pa:.1f}° 很穩定，但在 {sp['map'].replace('de_', '')} {callout(sp['map'], sp['place'], 'zh')}（{int(sp['n'])} 次交戰）拉出來前準星偏離常規頭線 {sp['pa']:.1f}°。",
+                    "title": f"Pre-aim blindspot at {map_label(sp['map'], 'en')} {callout(sp['map'], sp['place'], 'en')} ({sp['pa']:.1f}° vs {overall_pa:.1f}° avg)",
+                    "title_zh": f"特定點位預瞄盲區：{map_label(sp['map'], 'zh')} {callout(sp['map'], sp['place'], 'zh')} 誤差 {sp['pa']:.1f}°（你平時僅 {overall_pa:.1f}°）",
+                    "why": f"Your overall pre-aim is {overall_pa:.1f}°, but at {map_label(sp['map'], 'en')} {callout(sp['map'], sp['place'], 'en')} ({int(sp['n'])} fights) your crosshair starts {sp['pa']:.1f}° off target.",
+                    "why_zh": f"你整體預瞄只有 {overall_pa:.1f}° 很穩定，但在 {map_label(sp['map'], 'zh')} {callout(sp['map'], sp['place'], 'zh')}（{int(sp['n'])} 次交戰）拉出來前準星偏離常規頭線 {sp['pa']:.1f}°。",
                     "action": f"Practice prefire angles specifically around {callout(sp['map'], sp['place'], 'en')} so your crosshair meets the corner before peeking.",
-                    "action_zh": f"針對 {sp['map'].replace('de_', '')} {callout(sp['map'], sp['place'], 'zh')} 練 5 分鐘 Prefire，拉出身位前先把準星貼好該角頭線。",
+                    "action_zh": f"針對 {map_label(sp['map'], 'zh')} {callout(sp['map'], sp['place'], 'zh')} 練 5 分鐘 Prefire，拉出身位前先把準星貼好該角頭線。",
                     "film_room": {"mistakes": bad_clips, "good_contrast": good_clips},
                 })
 
@@ -484,10 +484,10 @@ def _root_causes(db: DB, sid: str, mids: list[str], h: pd.DataFrame, ratings: di
                     "action": "Tap the opposite strafe key cleanly before clicking mouse 1; shoot slightly later with 100% accuracy.",
                     "action_zh": "寧願晚開 60 毫秒，也要確保鬆開或反按方向鍵停穩再點第一發。",
                     "film_room": {"mistakes": [_fmt_clip({"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": r.t, "place": None},
-                                                         f"Shot moving with {r.weapon} and lost fight", f"{r.weapon} 沒急停開槍錯失第一發並陣亡")
+                                                         f"Shot moving with {weapon_label(r.weapon)} and lost fight", f"{weapon_label(r.weapon)} 沒急停開槍錯失第一發並陣亡")
                                               for r in mv_fights[mv_fights["died"].fillna(False).astype(bool)].head(2).itertuples(index=False)],
                                   "good_contrast": [_fmt_clip({"match_id": r.match_id, "map": r.map, "round": int(r.round), "t": r.t, "place": None},
-                                                              f"Stopped cleanly -> {r.weapon} kill", f"{r.weapon} 急停停穩一發收下擊殺")
+                                                              f"Stopped cleanly -> {weapon_label(r.weapon)} kill", f"{weapon_label(r.weapon)} 急停停穩一發收下擊殺")
                                                     for r in st_fights[st_fights["killed"].fillna(False).astype(bool)].head(1).itertuples(index=False)]},
                 })
 
@@ -655,7 +655,7 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
         sd = sd_row["side"]
         for r in sd_row.get("roles", []):
             # "rotate" / "retake" are decisions made mid-round, not a plan you can pick before the round
-            if r["rounds"] >= CHEAT_MIN_ROUNDS and r["role"] not in ("rotate", "retake"):
+            if r["rounds"] >= CHEAT_MIN_ROUNDS and (r["win_pct"] or 0) >= 55 and r["role"] not in ("rotate", "retake"):
                 best_roles.append((sd, r))
     best_roles.sort(key=lambda x: (-(x[1]["win_pct"] or 0), -x[1]["rounds"]))
     for sd, r in best_roles[:2]:
@@ -696,8 +696,8 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
             top_ut = good_ut.groupby(["side", "type", "place"]).size().sort_values(ascending=False).head(1)
             sd_u, tp_u, pl_u = top_ut.index[0]
             utility_duo.append({
-                "en": f"Reliable {sd_u} {tp_u} onto {callout(map_name, pl_u, 'en')} ({int(top_ut.iloc[0])} effective throws).",
-                "zh": f"常用有效 {sd_u} 道具：往 {callout(map_name, pl_u, 'zh')} 的 {tp_u}（有效 {int(top_ut.iloc[0])} 次）。",
+                "en": f"Reliable {sd_u} { {'he': 'HE'}.get(tp_u, tp_u)} onto {callout(map_name, pl_u, 'en')} ({int(top_ut.iloc[0])} effective throws).",
+                "zh": f"常用有效 {sd_u} 道具：往 {callout(map_name, pl_u, 'zh')} 的{ {'smoke': '煙霧彈', 'flash': '閃光彈', 'molotov': '燃燒彈', 'he': '高爆手雷'}.get(tp_u, tp_u)}（有效 {int(top_ut.iloc[0])} 次）。",
             })
     syn = synergy_report(db, sid, maps=[map_name], last_n=last_n)
     holds = [h_ for h_ in (syn.get("duo_holds") or []) if h_.get("rounds", 0) >= CHEAT_MIN_ROUNDS]
@@ -714,10 +714,10 @@ def map_cheat_sheet(db: DB, sid: str, map_name: str, last_n: int | None = None) 
             "zh": f"跟 {tm['name']} 同隊 {tm['matches']} 場（回合勝率 {tm['round_win_pct']:.0f}%）。",
         })
 
-    mantra_en = keep_doing[0]["en"] if keep_doing else f"Play disciplined spacing on {map_name.replace('de_', '')}."
+    mantra_en = keep_doing[0]["en"] if keep_doing else f"Play disciplined spacing on {map_label(map_name, 'en')}."
     if stop_doing:
         mantra_en = f"{mantra_en.split('(')[0].strip()}. {stop_doing[0]['en'].split('(')[0].strip()}."
-    mantra_zh = (f"本圖口訣：{keep_doing[0]['zh'].split('：')[0]}為主軸" if keep_doing else f"{map_name.replace('de_', '')} 以穩住節奏為主")
+    mantra_zh = (f"本圖口訣：{keep_doing[0]['zh'].split('：')[0]}為主軸" if keep_doing else f"{map_label(map_name, 'zh')} 以穩住節奏為主")
     if worst_stop_zh:
         mantra_zh += f"；{worst_stop_zh} 別一個人去。"
     else:
@@ -791,7 +791,7 @@ def build_dossier_markdown(db: DB, sid: str, maps: list[str] | None = None, last
     for idx, fx in enumerate(hub.get("roi_fixes") or [], 1):
         lines.append(f"{idx}. **{fx['title_zh' if lang == 'zh' else 'title']}** (~`{fx['rounds_lost_per_match']}` rnds/match lost)")
         lines.append(f"   - Fix: {fx['action_zh' if lang == 'zh' else 'action']}")
-        clips = [f"{c['map'].replace('de_', '')} R{c['round']} {c['t']}s" for c in (fx.get("film_room", {}).get("mistakes") or [])]
+        clips = [f"{map_label(c['map'], 'en')} R{c['round']} {c['t']}s" for c in (fx.get("film_room", {}).get("mistakes") or [])]
         if clips:
             lines.append(f"   - Evidence clips: {', '.join(clips)}")
 

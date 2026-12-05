@@ -46,7 +46,7 @@ INSIGHT_CONFIG = {
     "early_death_rate_medium": 0.25,
     "early_death_rate_high": 0.40,
     "trade_window_s": 5.0,
-    "trade_range_units": 1000.0,  # a teammate within ~19 m when you die could have traded you
+    "trade_range_units": 500.0,   # a teammate within ~10 m when you die could have traded you
     "untraded_min_deaths": 5,
     "untraded_rate_medium": 0.70,
     "untraded_rate_high": 0.85,

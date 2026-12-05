@@ -243,8 +243,7 @@ export default function Overview({ state, tick }) {
                   { key: 'side', label: t('Side'), num: false, render: (p) => sideChip(p.side) },
                   { key: 'deaths', label: t('Deaths') }, { key: 'kills', label: t('Kills') },
                   { key: 'kd', label: 'K/D', cls: (p) => (p.kd < 1 ? 'bad' : 'good'), render: (p) => fmt(p.kd, 2) },
-                  { key: 'top_phase', label: t('Usually at'), num: false }, { key: 'avg_t', label: t('Avg time'), render: (p) => `${fmt(p.avg_t)}s` },
-                  { key: 'untraded', label: t('Untraded') }]} />
+                  { key: 'top_phase', label: t('Usually at'), num: false }, { key: 'avg_t', label: t('Avg time'), render: (p) => `${fmt(p.avg_t)}s` }]} />
             </div>
           </div>
           <div className="grid g3" style={{ marginTop: 14 }}>

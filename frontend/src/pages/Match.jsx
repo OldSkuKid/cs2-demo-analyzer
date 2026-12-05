@@ -4,7 +4,7 @@ import { api } from '../api'
 import Icon from '../components/Icon'
 import Place from '../components/Place'
 import SortTable from '../components/SortTable'
-import { Badge, Empty, fmt, LazyDetails, mapName, sideChip, sourceName, Spinner, Stat, fmt0 } from '../components/ui'
+import { Badge, Empty, fmt, LazyDetails, mapName, sideChip, sourceName, Spinner, Stat, weaponName, fmt0 } from '../components/ui'
 import { noteT, pick, useLang, useT } from '../i18n'
 import { Insight } from './Overview'
 
@@ -31,7 +31,7 @@ function Timeline({ rounds, focusName, onRound }) {
         for (const d of r.deaths || []) {
           if (d.after_round_end) continue
           const k = d.is_focus ? 'death' : d.killer === focusName ? 'kill' : d.victim_side === r.focus_side ? 'mate' : 'enemy'
-          evs.push({ t: d.t, k, title: `${d.t}s ${d.killer} → ${d.victim} (${d.weapon})${d.place ? ' @ ' + d.place : ''}` })
+          evs.push({ t: d.t, k, title: `${d.t}s ${d.killer} → ${d.victim} (${weaponName(d.weapon)})${d.place ? ' @ ' + d.place : ''}` })
         }
         for (const u of r.utility || []) if (u.is_focus && EV[u.type]) evs.push({ t: u.t, k: u.type, title: `${u.t}s ${u.type}`, small: true })
         if (r.bomb_plant) evs.push({ t: r.bomb_plant.t, k: 'plant', title: `${r.bomb_plant.t}s plant ${r.bomb_plant.site || ''}` })

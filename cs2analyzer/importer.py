@@ -86,7 +86,9 @@ class Importer:
         return True
 
     def _retry_later(self, folder):
-        if self._timer and self._timer.is_alive():
+        # a retry that finds files still downloading runs inside the old timer thread, which is still "alive":
+        # it must schedule the next retry itself, or those files wait forever
+        if self._timer and self._timer.is_alive() and self._timer is not threading.current_thread():
             return
         def again():
             # wait while an import is running, then scan again
