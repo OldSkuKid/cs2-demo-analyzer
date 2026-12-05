@@ -73,7 +73,8 @@ export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI, 
       {/* 1. 5-Pillar clickable profile strip */}
       <div className="pillars">
         {(rat.pillars || []).map((p) => {
-          const d = p.you - p.lobby
+          // compare the rounded numbers shown on screen, so 47 vs 58 reads -11, not -10
+          const d = Math.round(p.you) - Math.round(p.lobby)
           const [v, sub] = PILLAR_ROUTE[p.key] || ['coach', '']
           return (
             <button key={p.key} className="pillar" onClick={() => onNavigate(v, sub)} title={t('Click to inspect details')}>
@@ -83,7 +84,7 @@ export default function CoachHub({ sid, maps, last, tick, onNavigate, onOpenAI, 
               </div>
               <div className="bar"><div style={{ width: `${p.you}%`, background: d >= 3 ? '#51cf66' : d <= -4 ? '#ff6b6b' : '#5c9ded' }} /></div>
               <div className="muted" style={{ fontSize: '.7rem', marginTop: 5 }}>
-                {t('Lobby')} {Math.round(p.lobby)} ({d >= 0 ? '+' : ''}{Math.round(d)})
+                {t('Lobby')} {Math.round(p.lobby)} ({d >= 0 ? '+' : ''}{d})
               </div>
             </button>
           )

@@ -38,15 +38,15 @@ PM_COLS = ["rounds", "rounds_won", "match_result", "kills", "deaths", "assists",
            "opening_kills", "opening_deaths", "traded_deaths", "untraded_rate", "first_deaths", "rounds_t",
            "rounds_ct", "early_deaths_t", "early_deaths_ct", "avg_death_time", "first_engagement_avg_time",
            "utility_thrown", "utility_timing_score", "flashes_thrown", "enemy_blind_s_per_flash", "team_blind_s",
-           "rating", "kpr", "multi_kills_3plus", "aces", "clutches_attempted", "clutches_won"]
+           "rating", "kpr", "multi_kills_3plus", "aces", "clutches_attempted", "clutches_won", "team_score", "opp_score"]
 _PM_TYPES = {"match_result": "VARCHAR"}
 _INT = {"rounds", "rounds_won", "kills", "deaths", "assists", "opening_kills", "opening_deaths", "traded_deaths",
         "first_deaths", "rounds_t", "rounds_ct", "early_deaths_t", "early_deaths_ct", "utility_thrown", "flashes_thrown",
-        "multi_kills_3plus", "aces", "clutches_attempted", "clutches_won"}
+        "multi_kills_3plus", "aces", "clutches_attempted", "clutches_won", "team_score", "opp_score"}
 
 DEATH_COLS = ["round", "tick", "t", "phase", "post_plant", "steamid", "name", "side", "place", "x", "y", "killer",
               "killer_steamid", "killer_x", "killer_y", "killer_place", "killer_weapon", "weapon", "headshot", "distance",
-              "team_alive", "enemy_alive", "adv", "buy", "traded", "tags"]
+              "team_alive", "enemy_alive", "adv", "buy", "traded", "tags", "mate_dist"]
 KILL_COLS = ["round", "t", "phase", "steamid", "side", "place", "x", "y", "weapon", "headshot", "victim_steamid"]
 BULLET_DB_COLS = ["round", "steamid", "weapon", "wclass", "burst", "idx", "dist", "h_off", "v_off", "hit", "hitgroup",
                   "speed_ratio", "moving", "airborne", "ducking"]
@@ -64,7 +64,7 @@ IMPACT_COLS = ["round", "t", "killer_steamid", "killer_side", "victim_steamid", 
                "t_alive_before", "ct_alive_before", "planted", "p_before", "p_after", "delta_pct",
                "buy_killer", "buy_victim"]
 CLUTCH_COLS = ["round", "steamid", "side", "vs", "t", "won", "post_plant"]
-SCHEMA_VERSION = "5"
+SCHEMA_VERSION = "6"
 DATA_TABLES = ["matches", "player_matches", "insights", "deaths", "kills", "shots", "bullets", "bursts", "movement",
                "positions", "player_rounds", "utility", "round_impacts", "clutches"]
 SHOT_COLS = ["steamid", "wclass", "shots", "first_shots", "first_moving", "first_airborne", "first_hits"]
@@ -74,7 +74,7 @@ def _schema() -> str:
     pm = ", ".join(f"{c} {_PM_TYPES.get(c, 'INTEGER' if c in _INT else 'DOUBLE')}" for c in PM_COLS)
     return f"""
     CREATE TABLE IF NOT EXISTS matches (match_id VARCHAR PRIMARY KEY, path VARCHAR, file_name VARCHAR,
-        played_at TIMESTAMP, map VARCHAR, source VARCHAR, rounds INTEGER, wins_t INTEGER, wins_ct INTEGER,
+        played_at TIMESTAMP, map VARCHAR, source VARCHAR, rounds INTEGER, wins_a INTEGER, wins_b INTEGER,
         analyzer_version VARCHAR, added_at TIMESTAMP, file_size BIGINT);
     CREATE TABLE IF NOT EXISTS player_matches (match_id VARCHAR, steamid VARCHAR, name VARCHAR, {pm});
     CREATE TABLE IF NOT EXISTS insights (match_id VARCHAR, steamid VARCHAR, key VARCHAR, type VARCHAR, severity VARCHAR,
@@ -83,7 +83,7 @@ def _schema() -> str:
         phase VARCHAR, post_plant BOOLEAN, steamid VARCHAR, name VARCHAR, side VARCHAR, place VARCHAR, x DOUBLE, y DOUBLE,
         killer VARCHAR, killer_steamid VARCHAR, killer_x DOUBLE, killer_y DOUBLE, killer_place VARCHAR,
         killer_weapon VARCHAR, weapon VARCHAR, headshot BOOLEAN, distance DOUBLE, team_alive INTEGER,
-        enemy_alive INTEGER, adv INTEGER, buy VARCHAR, traded BOOLEAN, tags VARCHAR);
+        enemy_alive INTEGER, adv INTEGER, buy VARCHAR, traded BOOLEAN, tags VARCHAR, mate_dist DOUBLE);
     CREATE TABLE IF NOT EXISTS kills (match_id VARCHAR, map VARCHAR, "round" INTEGER, t DOUBLE, phase VARCHAR,
         steamid VARCHAR, side VARCHAR, place VARCHAR, x DOUBLE, y DOUBLE, weapon VARCHAR, headshot BOOLEAN,
         victim_steamid VARCHAR);
@@ -212,7 +212,7 @@ def known_match_ids(db: DB) -> set:
 def save_match(db: DB, path, data, prepared=None) -> str:
     """Analyze every player of a parsed demo and store results + contexts."""
     from .aim import match_aim
-    from .analysis import clutches, death_context, kill_context, player_stats, prepare, shooting_summary
+    from .analysis import clutches, death_context, kill_context, player_stats, prepare, shooting_summary, team_scores
     from .economy import round_impacts
     from .insights import generate_insights
     from .library import save_report_cache
@@ -224,6 +224,7 @@ def save_match(db: DB, path, data, prepared=None) -> str:
     fsize = p_path.stat().st_size if p_path.exists() else 0
     p = prepared or prepare(data)
     stats = player_stats(p)
+    ts = team_scores(p)
     dc, kc, sh = death_context(p), kill_context(p), shooting_summary(p)
     try:
         aim_cache = match_aim(p)
@@ -264,7 +265,7 @@ def save_match(db: DB, path, data, prepared=None) -> str:
             db.x(f"DELETE FROM {t} WHERE match_id = ?", [mid])
         db.x("INSERT INTO matches VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
             mid, str(path), p_path.name, played_at(path), data.map_name, data.source, int(len(p.rounds)),
-            int((p.rounds["winner"] == "T").sum()), int((p.rounds["winner"] == "CT").sum()), __version__,
+            int(ts["A"]), int(ts["B"]), __version__,
             datetime.now().isoformat(timespec="seconds"), fsize])
         if not stats.empty:
             st = stats.copy()
@@ -286,7 +287,7 @@ def save_match(db: DB, path, data, prepared=None) -> str:
             dc["tags"] = dc["tags"].map(lambda t: ",".join(t))
             dc.insert(0, "map", data.map_name)
             dc.insert(0, "match_id", mid)
-            for c in ("x", "y", "killer_x", "killer_y", "distance"):
+            for c in ("x", "y", "killer_x", "killer_y", "distance", "mate_dist"):
                 dc[c] = pd.to_numeric(dc[c], errors="coerce")
             for c in ("team_alive", "enemy_alive", "adv"):
                 dc[c] = pd.to_numeric(dc[c], errors="coerce").astype("Int64")

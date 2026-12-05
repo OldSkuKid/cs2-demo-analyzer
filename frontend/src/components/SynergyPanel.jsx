@@ -5,7 +5,7 @@ import { useLang, useT } from '../i18n'
 import Icon from './Icon'
 import Place from './Place'
 import SortTable from './SortTable'
-import { fmt, mapName, Spinner } from './ui'
+import { fmt, mapName, Spinner, fmt0 } from './ui'
 
 export default function SynergyPanel({ sid, maps, last, tick }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh', nav = useNavigate()
@@ -40,12 +40,12 @@ export default function SynergyPanel({ sid, maps, last, tick }) {
           columns={[
             { key: 'name', label: t('Player'), num: false },
             { key: 'matches', label: t('matches') },
-            { key: 'match_win_pct', label: t('Win %'), render: (r) => `${fmt(r.match_win_pct)}%`, cls: (r) => (r.match_win_pct >= 52 ? 'good' : r.match_win_pct <= 45 ? 'bad' : '') },
+            { key: 'match_win_pct', label: t('Win %'), render: (r) => `${fmt0(r.match_win_pct)}%`, cls: (r) => (r.match_win_pct >= 52 ? 'good' : r.match_win_pct <= 45 ? 'bad' : '') },
             { key: 'rounds', label: t('Rounds') },
-            { key: 'round_win_pct', label: t('Round win %'), render: (r) => `${fmt(r.round_win_pct)}%` },
+            { key: 'round_win_pct', label: t('Round win %'), render: (r) => `${fmt0(r.round_win_pct)}%` },
             { key: 'my_rating_with', label: t('My rating with'), render: (r) => fmt(r.my_rating_with, 2) },
-            { key: 'trade_rate_received_pct', label: t('Traded you'), render: (r) => r.trade_rate_received_pct == null ? '–' : `${r.traded_by_them} (${fmt(r.trade_rate_received_pct)}%)` },
-            { key: 'trade_rate_given_pct', label: t('You traded'), render: (r) => r.trade_rate_given_pct == null ? '–' : `${r.traded_for_them} (${fmt(r.trade_rate_given_pct)}%)` },
+            { key: 'trade_rate_received_pct', label: t('Traded you'), render: (r) => r.trade_rate_received_pct == null ? '–' : `${r.traded_by_them} (${fmt0(r.trade_rate_received_pct)}%)` },
+            { key: 'trade_rate_given_pct', label: t('You traded'), render: (r) => r.trade_rate_given_pct == null ? '–' : `${r.traded_for_them} (${fmt0(r.trade_rate_given_pct)}%)` },
           ]} />
       </div>
 
@@ -58,8 +58,8 @@ export default function SynergyPanel({ sid, maps, last, tick }) {
               { key: 'map', label: t('Map'), num: false, render: (r) => mapName(r.map) },
               { key: 'place', label: t('Place'), num: false, render: (r) => <Place map={r.map} place={r.place} /> },
               { key: 'rounds', label: t('Rounds') },
-              { key: 'win_pct', label: t('Round win %'), render: (r) => `${fmt(r.win_pct)}%`, cls: (r) => (r.win_pct >= 55 ? 'good' : r.win_pct <= 42 ? 'bad' : '') },
-              { key: 'my_survival_pct', label: t('Survival %'), render: (r) => `${fmt(r.my_survival_pct)}%` },
+              { key: 'win_pct', label: t('Round win %'), render: (r) => `${fmt0(r.win_pct)}%`, cls: (r) => (r.win_pct >= 55 ? 'good' : r.win_pct <= 42 ? 'bad' : '') },
+              { key: 'my_survival_pct', label: t('Survival %'), render: (r) => `${fmt0(r.my_survival_pct)}%` },
               { key: 'duo_kd', label: t('Duo K/D'), render: (r) => fmt(r.duo_kd, 2) },
             ]} />
         </div>
@@ -67,7 +67,7 @@ export default function SynergyPanel({ sid, maps, last, tick }) {
 
       <div className="grid g2">
         <div className="card">
-          <h3><Icon name="skull-crossed-bones" color="var(--bad)" />{t('Toughest opponents')}</h3>
+          <h3><Icon name="skull-crossed-bones" color="var(--bad)" />{t('Toughest opponents')}<span className="hint">{t('rivals_note')}</span></h3>
           <SortTable rows={s.nemesis || []} rowKey={(r) => r.steamid} defaultSort="net" defaultDir="asc" onRowClick={(r) => nav(`/player/${r.steamid}`)}
             columns={[
               { key: 'name', label: t('Player'), num: false },
@@ -79,7 +79,7 @@ export default function SynergyPanel({ sid, maps, last, tick }) {
             ]} />
         </div>
         <div className="card">
-          <h3><Icon name="trophy-cup" color="var(--good)" />{t('Best matchups')}</h3>
+          <h3><Icon name="trophy-cup" color="var(--good)" />{t('Best matchups')}<span className="hint">{t('rivals_note')}</span></h3>
           <SortTable rows={s.best_matchups || []} rowKey={(r) => r.steamid} defaultSort="net" onRowClick={(r) => nav(`/player/${r.steamid}`)}
             columns={[
               { key: 'name', label: t('Player'), num: false },

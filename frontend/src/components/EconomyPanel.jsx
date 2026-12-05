@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
 import SortTable from './SortTable'
-import { fmt, LazyDetails, mapName, Spinner } from './ui'
+import { fmt, LazyDetails, mapName, Spinner, fmt0 } from './ui'
 
 export default function EconomyPanel({ sid, maps, last, tick, openSection }) {
   const t = useT(), lang = useLang(), zh = lang === 'zh'
@@ -68,8 +68,8 @@ export default function EconomyPanel({ sid, maps, last, tick, openSection }) {
           columns={[
             { key: 'label', label: t('Matchup'), num: false, render: (r) => (zh ? r.label_zh : r.label) },
             { key: 'rounds', label: t('Rounds') },
-            { key: 'win_pct', label: t('Round win %'), render: (r) => `${fmt(r.win_pct)}%`, cls: (r) => (r.lobby_win_pct == null ? '' : r.win_pct >= r.lobby_win_pct ? 'good' : 'bad') },
-            { key: 'lobby_win_pct', label: t('Lobby'), render: (r) => (r.lobby_win_pct == null ? '–' : `${fmt(r.lobby_win_pct)}%`) },
+            { key: 'win_pct', label: t('Round win %'), render: (r) => `${fmt0(r.win_pct)}%`, cls: (r) => (r.lobby_win_pct == null ? '' : r.win_pct >= r.lobby_win_pct ? 'good' : 'bad') },
+            { key: 'lobby_win_pct', label: t('Lobby'), render: (r) => (r.lobby_win_pct == null ? '–' : `${fmt0(r.lobby_win_pct)}%`) },
             { key: 'kills', label: 'K' },
             { key: 'deaths', label: 'D' },
             { key: 'kd', label: 'K/D', render: (r) => fmt(r.kd, 2) },
@@ -82,9 +82,9 @@ export default function EconomyPanel({ sid, maps, last, tick, openSection }) {
           <h3><Icon name="trophy-cup" color="var(--good)" />{t('Biggest round-winning plays')}</h3>
           <SortTable rows={e.top_plays || []} rowKey={(r, i) => `${r.match_id}-${r.round}-${r.t}-${i}`}
             columns={[
-              { key: 'state', label: t('Situation'), num: false },
+              { key: 'state', label: t('Situation'), num: false, render: (r) => `${r.state}${r.post_plant ? ' ' + t('post-plant') : ''}` },
               { key: 'other_name', label: t('Victim'), num: false },
-              { key: 'delta_pct', label: t('Swing'), render: (r) => `+${fmt(r.delta_pct)}%`, cls: () => 'good' },
+              { key: 'delta_pct', label: t('Swing'), render: (r) => `+${fmt0(r.delta_pct)}%`, cls: () => 'good' },
               { key: 'round', label: t('Replay'), num: false, sortable: false, render: (r) => (
                 <Link to={`/match/${r.match_id}?round=${r.round}&t=${r.t}`} style={{ color: 'var(--accent2)' }}>
                   {mapName(r.map)} R{r.round} {fmt(r.t, 0)}s
@@ -96,9 +96,9 @@ export default function EconomyPanel({ sid, maps, last, tick, openSection }) {
           <h3><Icon name="dead-head" color="var(--bad)" />{t('Costliest deaths')}</h3>
           <SortTable rows={e.worst_deaths || []} rowKey={(r, i) => `${r.match_id}-${r.round}-${r.t}-${i}`}
             columns={[
-              { key: 'state', label: t('Situation'), num: false },
+              { key: 'state', label: t('Situation'), num: false, render: (r) => `${r.state}${r.post_plant ? ' ' + t('post-plant') : ''}` },
               { key: 'other_name', label: t('Killer'), num: false },
-              { key: 'delta_pct', label: t('Swing'), render: (r) => `-${fmt(r.delta_pct)}%`, cls: () => 'bad' },
+              { key: 'delta_pct', label: t('Swing'), render: (r) => `-${fmt0(r.delta_pct)}%`, cls: () => 'bad' },
               { key: 'round', label: t('Replay'), num: false, sortable: false, render: (r) => (
                 <Link to={`/match/${r.match_id}?round=${r.round}&t=${r.t}`} style={{ color: 'var(--accent2)' }}>
                   {mapName(r.map)} R{r.round} {fmt(r.t, 0)}s
@@ -125,7 +125,7 @@ export default function EconomyPanel({ sid, maps, last, tick, openSection }) {
                         <td><b>{r.key}</b></td>
                         <td>{r.won} / {r.attempts}</td>
                         <td className={r.lobby_win_pct == null ? '' : r.win_pct >= r.lobby_win_pct ? 'good' : 'bad'}>{fmt(r.win_pct)}%</td>
-                        <td className="muted">{r.lobby_win_pct == null ? '–' : `${fmt(r.lobby_win_pct)}%`}</td>
+                        <td className="muted">{r.lobby_win_pct == null ? '–' : `${fmt0(r.lobby_win_pct)}%`}</td>
                       </tr>
                     ))}
                   </tbody>

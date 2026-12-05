@@ -14,7 +14,6 @@ from .recurring import recurring_problems
 PHASE_ORDER = ["0-15s", "15-30s", "30-45s", "45-60s", "60-90s", "90s+"]
 TAGS = {
     "early": ("Died in the first 20s", "開局 20 秒內陣亡"),
-    "untraded": ("Not traded", "沒被補槍"),
     "died_with_advantage": ("Died while your team had more players", "人數優勢時陣亡"),
     "caught_facing_away": ("Killed while facing away from the killer", "被側面/背後擊殺"),
     "running": ("Killed while running (no counter-strafe)", "跑動中被擊殺（沒急停）"),
@@ -73,7 +72,7 @@ def player_overview(db: DB, steamid: str, maps: list[str] | None = None, last_n:
     places = []
     if n_deaths:
         dg = deaths.groupby(["map", "side", "place"]).agg(deaths=("t", "size"), avg_t=("t", "mean"),
-                                                           untraded=("traded", lambda s: int((~s).sum()))).reset_index()
+                                                           untraded=("tags", lambda s: int(s.fillna("").str.split(",").apply(lambda xs: "untraded" in xs).sum()))).reset_index()
         kg = (kills.groupby(["map", "side", "place"]).size().rename("kills").reset_index() if len(kills)
               else pd.DataFrame(columns=["map", "side", "place", "kills"]))
         pg = dg.merge(kg, on=["map", "side", "place"], how="left").fillna({"kills": 0})

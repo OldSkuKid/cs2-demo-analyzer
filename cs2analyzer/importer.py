@@ -64,7 +64,9 @@ class Importer:
             known = history.known_match_ids(self.db)
             sizes = history.known_match_sizes(self.db) if self.db is not None else {}
             new = []
-            for d in list_demos(folder):
+            demos = list_demos(folder)
+            self.state["in_folder"] = len(demos)
+            for d in demos:
                 p = d["path"]
                 mid = history.match_id_for(p)
                 if mid not in known or (mid in sizes and os.path.getsize(p) != sizes[mid]):
@@ -84,7 +86,9 @@ class Importer:
         return True
 
     def _retry_later(self, folder):
-        if self._timer and self._timer.is_alive():
+        # a retry that finds files still downloading runs inside the old timer thread, which is still "alive":
+        # it must schedule the next retry itself, or those files wait forever
+        if self._timer and self._timer.is_alive() and self._timer is not threading.current_thread():
             return
         def again():
             # wait while an import is running, then scan again

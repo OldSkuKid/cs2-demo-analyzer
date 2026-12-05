@@ -236,3 +236,33 @@ def set_name(map_name: str, place: str, zh: str | None) -> None:
 def table(map_name: str, places=()) -> dict:
     keys = set(COMMON) | set(CALLOUTS.get(map_name, {})) | set((_user_overrides().get(map_name) or {})) | set(places)
     return {p: e for p in keys if (e := _entry(map_name, p))}
+
+
+MAP_LABELS = {
+    "mirage": ("Mirage", "荒漠迷城"), "dust2": ("Dust II", "炙熱沙城 II"), "inferno": ("Inferno", "煉獄小鎮"),
+    "nuke": ("Nuke", "核子危機"), "ancient": ("Ancient", "遠古遺跡"), "anubis": ("Anubis", "阿努比斯"),
+    "overpass": ("Overpass", "死亡遊樂園"), "vertigo": ("Vertigo", "殞命大廈"), "train": ("Train", "列車停放站"),
+    "cache": ("Cache", "死城之謎"), "italy": ("Italy", "義大利小鎮"), "office": ("Office", "辦公室"),
+}
+
+
+def map_label(map_name, lang: str = "en") -> str:
+    """Display name of a map (never the raw de_ id in the Chinese UI)."""
+    k = str(map_name or "").replace("de_", "").replace("cs_", "")
+    lab = MAP_LABELS.get(k)
+    return (lab[1] if lang == "zh" else lab[0]) if lab else k
+
+
+WEAPON_LABELS = {
+    "ak47": "AK-47", "m4a1_silencer": "M4A1-S", "m4a1": "M4A4", "m4a4": "M4A4", "awp": "AWP", "ssg08": "SSG 08",
+    "galilar": "Galil AR", "famas": "FAMAS", "aug": "AUG", "sg556": "SG 553", "glock": "Glock-18", "usp_silencer": "USP-S",
+    "hkp2000": "P2000", "deagle": "Desert Eagle", "tec9": "Tec-9", "fiveseven": "Five-SeveN", "p250": "P250", "cz75a": "CZ75",
+    "elite": "Dual Berettas", "mp9": "MP9", "mac10": "MAC-10", "mp7": "MP7", "mp5sd": "MP5-SD", "ump45": "UMP-45", "p90": "P90",
+    "bizon": "PP-Bizon", "nova": "Nova", "xm1014": "XM1014", "mag7": "MAG-7", "sawedoff": "Sawed-Off", "negev": "Negev",
+    "m249": "M249", "revolver": "R8", "scar20": "SCAR-20", "g3sg1": "G3SG1",
+}
+
+
+def weapon_label(w) -> str:
+    k = str(w or "").replace("weapon_", "")
+    return WEAPON_LABELS.get(k, k)

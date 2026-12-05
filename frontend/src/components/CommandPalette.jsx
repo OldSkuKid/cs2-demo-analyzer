@@ -69,7 +69,7 @@ export default function CommandPalette({ open, setOpen, state, onOpenGuide }) {
       out.push({
         id: `m-${m.match_id}`,
         kind: t('Match'),
-        title: `${mapName(m.map)} · ${m.wins_t}:${m.wins_ct} · ${String(m.played_at || '').slice(0, 16)}`,
+        title: `${mapName(m.map)} · ${m.team_score ?? m.wins_a}:${m.opp_score ?? m.wins_b} · ${String(m.played_at || '').slice(0, 16)}`,
         search: `${m.map} ${mapName(m.map)} ${m.match_result || ''} ${m.played_at}`.toLowerCase(),
         go: () => nav(`/match/${m.match_id}`),
       })

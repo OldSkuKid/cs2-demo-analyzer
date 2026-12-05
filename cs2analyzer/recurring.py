@@ -78,7 +78,8 @@ def _round_events(db: DB, mids) -> tuple[pd.DataFrame, dict]:
         pr = pr.merge(first, on=key, how="left")
         tags = d["tags"].fillna("")
         per = d[key].copy()
-        per["untraded"] = ~d["traded"].fillna(True).astype(bool)
+        # a missed trade only when a teammate was close enough (tag set at import), not every untraded death
+        per["untraded"] = tags.str.split(",").apply(lambda xs: "untraded" in xs)
         per["died_adv"] = pd.to_numeric(d["adv"], errors="coerce").fillna(0) > 0
         for tag in DEATH_TAGS:
             per["tag_" + tag] = tags.str.split(",").apply(lambda xs, tag=tag: tag in xs)
@@ -92,7 +93,6 @@ def _round_events(db: DB, mids) -> tuple[pd.DataFrame, dict]:
     pr["first_death_CT"] = pr["first_death"] & (pr["side"] == "CT")
     problems["first_death_T"] = ("First of your team to die (T)", "T 方隊上第一個陣亡", "T")
     problems["first_death_CT"] = ("First of your team to die (CT)", "CT 方隊上第一個陣亡", "CT")
-    problems["untraded"] = ("Died without being traded", "陣亡沒被補槍", None)
     problems["died_adv"] = ("Died while your team had more players", "人數優勢時陣亡", None)
     for tag, (en, zh) in DEATH_TAGS.items():
         if "tag_" + tag in pr:

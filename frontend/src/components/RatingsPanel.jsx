@@ -3,7 +3,7 @@ import { Legend, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, 
 import { api } from '../api'
 import { useLang, useT } from '../i18n'
 import Icon from './Icon'
-import { Badge, Bar, fmt, Spinner } from './ui'
+import { Bar, fmt, ratingColor, Spinner } from './ui'
 
 const SUB_LABELS = [
   ['eco_kills', 'Eco-adj Kills', '經濟加權擊殺'],
@@ -78,7 +78,7 @@ export default function RatingsPanel({ sid, maps, last, tick, prefetched, ov }) 
       <div className="stats">
         <div className="stat">
           <div className="l tipme">HLTV 3.0</div>
-          <div className="v"><Badge sm r={r.rating_3} /></div>
+          <div className="v" style={{ color: ratingColor(r.rating_3) }}>{fmt(r.rating_3, 2)}</div>
           {r.lobby_rating_3 != null && <div className="d muted">{t('Lobby')}: {fmt(r.lobby_rating_3, 2)}</div>}
         </div>
         <div className="stat">
@@ -117,7 +117,7 @@ export default function RatingsPanel({ sid, maps, last, tick, prefetched, ov }) 
               <div className="muted" style={{ fontSize: '.86rem', marginTop: 4 }}>{zh ? arch.desc_zh : arch.desc}</div>
             </div>
             <div className="row wrap" style={{ gap: 6 }}>
-              {(arch.tags || []).map((tg) => <span key={tg} className="chip">{tg}</span>)}
+              {(arch.tags || []).map((tg) => <span key={tg} className="chip">{t(tg)}</span>)}
               {ov && (
                 <button className="btn small" onClick={() => import('./PlayerCardExport').then((m) => m.downloadPlayerCard(ov, r, lang))}>
                   <Icon name="trophy-cup" size={14} color="var(--accent)" />{t('Save Card PNG')}
@@ -138,17 +138,17 @@ export default function RatingsPanel({ sid, maps, last, tick, prefetched, ov }) 
                   <option key={k} value={k}>vs {zh ? v.label_zh : v.label}</option>
                 ))}
                 {players.map((p) => (
-                  <option key={p.steamid} value={`player:${p.steamid}`}>vs {p.name} ({p.matches})</option>
+                  <option key={p.steamid} value={`player:${p.steamid}`}>vs {p.name} ({t('in_n_demos', { n: p.matches })})</option>
                 ))}
               </select>
             </span>
           </h3>
           <div style={{ width: '100%', height: 290 }}>
             <ResponsiveContainer>
-              <RadarChart data={radarData}>
+              <RadarChart data={radarData} outerRadius="72%" margin={{ top: 16, right: 24, bottom: 8, left: 24 }}>
                 <PolarGrid stroke="#263043" />
                 <PolarAngleAxis dataKey="subject" tick={{ fill: '#cfd5e1', fontSize: 12 }} />
-                <PolarRadiusAxis angle={90} domain={[0, 100]} tick={{ fill: '#6c7a96', fontSize: 10 }} />
+                <PolarRadiusAxis angle={54} domain={[0, 100]} tickCount={5} tick={{ fill: '#6c7a96', fontSize: 10 }} />
                 <Radar name={t('You')} dataKey="you" stroke="#ff8a3d" fill="#ff8a3d" fillOpacity={0.32} />
                 <Radar name={cmpLabel} dataKey="lobby" stroke="#5c9ded" fill="#5c9ded" fillOpacity={0.14} />
                 <Tooltip contentStyle={{ background: '#0d1320', border: '1px solid #33405a', borderRadius: 10 }} />
@@ -159,7 +159,7 @@ export default function RatingsPanel({ sid, maps, last, tick, prefetched, ov }) 
         </div>
 
         <div className="card">
-          <h3><Icon name="trophy-cup" color="#ffd43b" />{t('HLTV 3.0 Breakdown')}<span className="hint">1.00 = avg</span></h3>
+          <h3><Icon name="trophy-cup" color="#ffd43b" />{t('HLTV 3.0 Breakdown')}<span className="hint">{t('1.00 = average')}</span></h3>
           {SUB_LABELS.map(([k, en, zhl]) => {
             const val = sub[k]
             return (

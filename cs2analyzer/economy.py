@@ -58,18 +58,36 @@ def _ids(mids) -> str:
     return ",".join("'" + str(m).replace("'", "") + "'" for m in mids) or "''"
 
 
-def win_prob(t_alive: int, ct_alive: int, planted: bool = False) -> float:
-    """Return P(T wins the round) given live player counts and bomb plant status."""
+ROUND_TIME_S = 115.0      # mp_roundtime_defuse 1:55
+BOMB_TIME_S = 40.0
+DEFUSE_S = 7.5           # between kit (5 s) and no kit (10 s)
+
+
+def win_prob(t_alive: int, ct_alive: int, planted: bool = False, time_left: float | None = None,
+             bomb_left: float | None = None) -> float:
+    """Return P(T wins the round) given live player counts, bomb plant status and the clock.
+
+    The clock matters: late in a round T must still plant, and late after a plant CT may no longer
+    have time to defuse. Without it every 1v1 is exactly 50% and every post-plant 1v1 70%."""
     t_c = max(0, min(5, int(t_alive)))
     ct_c = max(0, min(5, int(ct_alive)))
-    if t_c == 0 and ct_c == 0:
-        return 1.0 if planted else 0.0
+    if planted:
+        # CT can only win by defusing: chance they still have the time for it
+        can_defuse = 1.0 if bomb_left is None else min(1.0, max(0.0, (bomb_left - DEFUSE_S + 2.0) / 6.0))
+        if t_c == 0:
+            return 1.0 - 0.97 * can_defuse if ct_c else 1.0
+        if ct_c == 0:
+            return 1.0
+        p = _POST[(t_c, ct_c)]
+        return 1.0 - (1.0 - p) * can_defuse
     if t_c == 0:
         return 0.0
     if ct_c == 0:
         return 1.0
-    table = _POST if planted else _PRE
-    return table[(t_c, ct_c)]
+    p = _PRE[(t_c, ct_c)]
+    if time_left is not None and time_left < 30:
+        p *= max(0.03, time_left / 30.0)      # T still has to reach a site and plant
+    return p
 
 
 def round_impacts(p: Prepared) -> pd.DataFrame:
@@ -77,6 +95,7 @@ def round_impacts(p: Prepared) -> pd.DataFrame:
     if p.deaths is None or p.deaths.empty or p.teams is None or p.teams.empty:
         return pd.DataFrame(columns=IMPACT_COLS)
     buys = buy_types(p)
+    tr = float(p.data.tickrate)
     plant_tick = dict(zip(p.plants["round"].astype(int), p.plants["tick"].astype(int))) if len(p.plants) else {}
     teams_by_rnd = {int(rn): g for rn, g in p.teams.groupby("round", sort=False)}
     live_d = p.deaths[p.deaths["enemy_kill"] & ~p.deaths["after_end"]].sort_values("tick")
@@ -95,10 +114,12 @@ def round_impacts(p: Prepared) -> pd.DataFrame:
                 continue
             t_b, ct_b = len(alive["T"]), len(alive["CT"])
             planted = bool(pt is not None and int(d.tick) >= pt)
-            pt_before = win_prob(t_b, ct_b, planted)
+            clock = dict(time_left=ROUND_TIME_S - float(d.t),
+                         bomb_left=(BOMB_TIME_S - (int(d.tick) - pt) / tr) if planted else None)
+            pt_before = win_prob(t_b, ct_b, planted, **clock)
             alive[vs].discard(d.user_steamid)
             t_a, ct_a = len(alive["T"]), len(alive["CT"])
-            pt_after = win_prob(t_a, ct_a, planted)
+            pt_after = win_prob(t_a, ct_a, planted, **clock)
             if ks == "T":
                 p_b, p_a = pt_before, pt_after
             else:
@@ -248,12 +269,18 @@ def economy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
     # Buy matchup matrix
     matchups = []
     if len(pr) and pr["buy"].notna().any():
-        sb = pr[["match_id", "round", "side", "buy"]].dropna(subset=["buy"]).drop_duplicates(["match_id", "round", "side"])
+        # every round counts: a round whose buy is unknown goes into an "unknown" row instead of vanishing
+        # (otherwise the table's K and D no longer add up to your totals)
+        pr = pr.copy()
+        pr["buy"] = pr["buy"].fillna("unknown")
+        sb = pr[["match_id", "round", "side", "buy"]].drop_duplicates(["match_id", "round", "side"])
         sb_opp = sb.rename(columns={"side": "opp_side", "buy": "enemy_buy"})
-        pr_m = pr[pr["buy"].notna()].copy()
+        pr_m = pr.copy()
         pr_m["opp_side"] = pr_m["side"].map(OTHER)
-        pr_m = pr_m.merge(sb_opp, on=["match_id", "round", "opp_side"], how="inner")
+        pr_m = pr_m.merge(sb_opp, on=["match_id", "round", "opp_side"], how="left")
+        pr_m["enemy_buy"] = pr_m["enemy_buy"].fillna("unknown")
         pr_m["pair"] = pr_m["buy"] + "_vs_" + pr_m["enemy_buy"]
+        pr_m.loc[pr_m["pair"].str.contains("unknown"), "pair"] = "unknown"
 
         # Per (match_id, round, steamid) net WPA
         if len(imp):
@@ -269,7 +296,8 @@ def economy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
         lob_pr = pr_m[pr_m["steamid"] != steamid]
         for pair, g in me_pr.groupby("pair"):
             lg = lob_pr[lob_pr["pair"] == pair]
-            en_l, zh_l = BUY_PAIR_LABELS.get(pair, (pair.replace("_", " "), pair.replace("_", " ")))
+            en_l, zh_l = BUY_PAIR_LABELS.get(pair, ("Other / unknown buy", "其他 / 經濟不明") if pair == "unknown"
+                                             else (pair.replace("_", " "), pair.replace("_", " ")))
             k_sum = int(g["kills"].sum())
             d_sum = int(g["died"].fillna(False).astype(bool).sum())
             matchups.append({
@@ -291,10 +319,10 @@ def economy_report(db: DB, steamid: str, maps: list[str] | None = None, last_n: 
         else:
             mine, opp = (t_a, c_a) if r.victim_side == "T" else (c_a, t_a)
             other_sid = r.killer_steamid
-        state = f"{mine}v{opp}" + (" post-plant" if r.planted else "")
+        state = f"{mine}v{opp}"
         return {
             "match_id": r.match_id, "map": r.map, "round": int(r.round), "t": float(r.t),
-            "state": state, "delta_pct": float(r.delta_pct),
+            "state": state, "post_plant": bool(r.planted), "delta_pct": float(r.delta_pct),
             "other_name": name_map.get(other_sid, other_sid),
             "buy_killer": r.buy_killer, "buy_victim": r.buy_victim,
         }
